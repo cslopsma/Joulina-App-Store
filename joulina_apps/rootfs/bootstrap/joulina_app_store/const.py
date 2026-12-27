@@ -1,7 +1,7 @@
 """Constants for the Joulina App Store."""
 
 DOMAIN = "joulina_app_store"
-VERSION = "1.6.4"
+VERSION = "1.6.5"
 NAME = "Joulina Apps"
 PLATFORMS = ()
 DEFAULT_REPOSITORY = "cslopsma/Joulina-Tracking"

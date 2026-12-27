@@ -1,5 +1,5 @@
 name: Joulina Apps
-version: "1.6.4"
+version: "1.6.5"
 slug: joulina_apps
 description: Core for installing, updating, connecting, and managing all Joulina apps.
 url: https://github.com/cslopsma/Joulina-App-Store
@@ -9,10 +9,7 @@ arch:
 startup: application
 boot: manual
 init: false
-ingress: true
-ingress_port: 8099
-panel_icon: mdi:google
-panel_title: Google Auth
+ingress: false
 homeassistant_api: true
 hassio_api: true
 hassio_role: manager

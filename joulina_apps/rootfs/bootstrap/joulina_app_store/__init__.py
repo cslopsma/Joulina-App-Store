@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -11,11 +12,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
+from aiohttp import WSMsgType, web
 from awesomeversion import AwesomeVersion
-from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.http import HomeAssistantView, StaticPathConfig, require_admin
 from homeassistant.components.panel_custom import async_register_panel
 from homeassistant.core import ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service import async_register_admin_service
 
 from .const import (
@@ -46,6 +49,71 @@ if TYPE_CHECKING:
 
 PANEL_PATH = "joulina-app-store"
 DATA_RESTART_REQUIRED = f"{DOMAIN}_restart_required"
+GOOGLE_AUTH_BASE = "http://78524d8a-joulina-apps.local.hass.io:8099"
+
+
+class JoulinaGoogleAuthProxy(HomeAssistantView):
+    """Admin-only bridge to the on-demand Google Auth runtime in Joulina Core."""
+
+    url = "/joulina_app_store/google-auth/{path:.*}"
+    name = "joulina_app_store:google_auth"
+    requires_auth = True
+
+    @require_admin
+    async def get(self, request: web.Request, path: str) -> web.StreamResponse:
+        """Proxy authenticated noVNC assets and its VNC WebSocket."""
+        if request.headers.get("Upgrade", "").lower() == "websocket":
+            return await self._websocket(request, path)
+        query = f"?{request.query_string}" if request.query_string else ""
+        session = async_get_clientsession(request.app["hass"])
+        target = f"{GOOGLE_AUTH_BASE}/{path}{query}"
+        async with session.get(target) as response:
+            headers = {}
+            for header in ("Content-Type", "Cache-Control", "Content-Disposition"):
+                if value := response.headers.get(header):
+                    headers[header] = value
+            return web.Response(
+                body=await response.read(),
+                status=response.status,
+                headers=headers,
+            )
+
+    async def _websocket(self, request: web.Request, path: str) -> web.StreamResponse:
+        """Relay one authenticated browser-to-noVNC WebSocket."""
+        client = web.WebSocketResponse()
+        await client.prepare(request)
+        session = async_get_clientsession(request.app["hass"])
+        protocols = request.headers.getall("Sec-WebSocket-Protocol", [])
+        target = GOOGLE_AUTH_BASE.replace("http://", "ws://", 1)
+        query = f"?{request.query_string}" if request.query_string else ""
+        async with session.ws_connect(
+            f"{target}/{path}{query}", protocols=protocols
+        ) as upstream:
+            async def to_upstream() -> None:
+                async for message in client:
+                    if message.type == WSMsgType.BINARY:
+                        await upstream.send_bytes(message.data)
+                    elif message.type == WSMsgType.TEXT:
+                        await upstream.send_str(message.data)
+                    elif message.type in (WSMsgType.CLOSE, WSMsgType.ERROR):
+                        break
+
+            async def from_upstream() -> None:
+                async for message in upstream:
+                    if message.type == WSMsgType.BINARY:
+                        await client.send_bytes(message.data)
+                    elif message.type == WSMsgType.TEXT:
+                        await client.send_str(message.data)
+                    elif message.type in (WSMsgType.CLOSE, WSMsgType.ERROR):
+                        break
+
+            tasks = [asyncio.create_task(to_upstream()), asyncio.create_task(from_upstream())]
+            _, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+        await client.close()
+        return client
 
 
 def _frontend_cache_key(component_dir: Path) -> str:
@@ -59,6 +127,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Register the App Store panel and static frontend."""
     component_dir = Path(__file__).parent
     cache_key = await hass.async_add_executor_job(_frontend_cache_key, component_dir)
+    hass.http.register_view(JoulinaGoogleAuthProxy())
     await hass.http.async_register_static_paths(
         [
             StaticPathConfig(

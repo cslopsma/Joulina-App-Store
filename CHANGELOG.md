@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.5
+
+- Route Google Auth through an authenticated Joulina Core view with no add-on Ingress panel.
+- Remove the Supervisor “Open web interface” button while preserving the embedded browser flow.
+
 ## 1.6.4
 
 - Start the Chromium/X11/VNC Google Auth stack only when the ingress browser is opened.
