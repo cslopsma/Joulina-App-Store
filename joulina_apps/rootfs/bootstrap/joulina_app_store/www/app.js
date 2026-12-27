@@ -107,6 +107,9 @@ class JoulinaAppStore extends HTMLElement {
     const rollbackButton = app.installed && app.backups?.length
       ? `<button class="secondary" data-action="rollback" data-domain="${this.escape(app.id || app.domain)}" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:backup-restore"></ha-icon> Terugdraaien</button>`
       : "";
+    const uninstallButton = app.installed
+      ? `<button class="secondary danger-button" data-action="uninstall" data-domain="${this.escape(app.id || app.domain)}" data-name="${this.escape(app.name)}" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:trash-can-outline"></ha-icon> Verwijderen</button>`
+      : "";
     const storeButton = app.installed && !app.update_available
       ? ""
       : `<button class="${app.installed ? "secondary" : "primary"}" data-action="${installAction}" data-repository="${this.escape(app.repository)}" ${this.state.busy || incompatible ? "disabled" : ""}><ha-icon icon="${incompatible ? "mdi:alert-circle-outline" : installAction === "install" ? "mdi:download-outline" : "mdi:key-outline"}"></ha-icon> ${installLabel}</button>`;
@@ -133,7 +136,7 @@ class JoulinaAppStore extends HTMLElement {
             </div>
           </div>
         </div>
-        <div class="app-actions">${launchButton}${rollbackButton}${storeButton}</div>
+        <div class="app-actions">${launchButton}${rollbackButton}${storeButton}${uninstallButton}</div>
       </article>
     `;
   }
@@ -309,6 +312,8 @@ class JoulinaAppStore extends HTMLElement {
         .primary:hover { background:#076b76; }
         .secondary { border:1px solid var(--divider-color); background:var(--card-background-color); color:var(--primary-text-color); }
         .secondary:hover { border-color:#087f8c; color:#087f8c; }
+        .danger-button { color:var(--error-color,#c83d3d); border-color:color-mix(in srgb,var(--error-color,#c83d3d) 45%,var(--divider-color)); }
+        .danger-button:hover { color:var(--error-color,#c83d3d); border-color:var(--error-color,#c83d3d); background:color-mix(in srgb,var(--error-color,#c83d3d) 8%,var(--card-background-color)); }
         button:disabled { opacity:.55; cursor:wait; }
         .access-actions { display:flex; flex-wrap:wrap; gap:10px; margin:-10px 0 26px; }
         .guide { margin:0 0 26px; padding:24px; background:var(--card-background-color); border:1px solid var(--divider-color); border-left:4px solid #087f8c; }
@@ -528,6 +533,23 @@ class JoulinaAppStore extends HTMLElement {
       if (!confirm(`Custom repository ${button.dataset.repository} verwijderen?`)) return;
       await this.call("remove_connection", { repository: button.dataset.repository });
       await this.load({ quiet: true });
+      return;
+    }
+    if (name === "uninstall") {
+      if (!confirm(`${button.dataset.name} verwijderen uit Joulina Apps? Een herstelkopie blijft bewaard.`)) return;
+      if (!confirm("Laatste bevestiging: de app-entry en component worden verwijderd. Doorgaan?")) return;
+      this.state.busy = true;
+      this.render();
+      try {
+        const result = await this.call("uninstall_app", { domain: button.dataset.domain });
+        this.state.restart_required = result.restart_required;
+        this._error = "";
+      } catch (error) {
+        this._error = error?.message || String(error);
+      } finally {
+        this.state.busy = false;
+        await this.load({ quiet: true });
+      }
       return;
     }
     if (name === "rollback") {

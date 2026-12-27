@@ -191,6 +191,37 @@ def _contracts_match(installed: dict[str, Any] | None, expected: dict[str, Any])
         return False
 
 
+def _uninstall_component_sync(hass: HomeAssistant, domain: str) -> str | None:
+    """Back up and remove one installed Joulina component for later restoration."""
+    if re.fullmatch(r"joulina_[a-z0-9_]+", domain) is None or domain == DOMAIN:
+        raise HomeAssistantError("Invalid Joulina app domain")
+    component = Path(hass.config.path("custom_components", domain))
+    if not component.is_dir():
+        raise HomeAssistantError(f"Joulina app {domain} is not installed")
+    manifest_path = component / "manifest.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as err:
+        raise HomeAssistantError("Installed app manifest is invalid") from err
+    if manifest.get("domain") != domain:
+        raise HomeAssistantError("Installed app manifest does not match its domain")
+
+    from homeassistant.util.dt import utcnow
+
+    backups_dir = Path(hass.config.path("backups", domain))
+    backups_dir.mkdir(parents=True, exist_ok=True)
+    version = str(manifest.get("version") or "unknown")
+    backup_dir = backups_dir / f"uninstalled-{version}-{utcnow().strftime('%Y%m%d-%H%M%S-%f')}"
+    shutil.copytree(component, backup_dir)
+    try:
+        shutil.rmtree(component)
+    except Exception as err:
+        shutil.rmtree(component, ignore_errors=True)
+        shutil.copytree(backup_dir, component)
+        raise HomeAssistantError("Uninstall failed; the app was restored") from err
+    return str(backup_dir)
+
+
 def _available_backups_sync(hass: HomeAssistant, domain: str | None) -> list[str]:
     """List validated backup versions for one installed Joulina app."""
     if not domain or re.fullmatch(r"joulina_[a-z0-9_]+", domain) is None:
@@ -591,7 +622,61 @@ def _register_services(hass: HomeAssistant) -> None:
             "version": version,
             "restart_required": True,
         }
+    async def _uninstall_app(call: ServiceCall) -> dict[str, Any]:
+        """Remove one app while blocking installed consumers of its capabilities."""
+        domain = str(call.data["domain"]).strip()
+        entry = _store_entry(hass)
+        connections = _catalog_connections(entry)
+        target = next(
+            (
+                connection
+                for connection in connections
+                if str(connection.get("domain") or connection.get("id") or "") == domain
+            ),
+            None,
+        )
+        if target is None:
+            raise HomeAssistantError("App is not in the Joulina catalog")
+        if await _installed_version(hass, domain) == "0.0.0":
+            raise HomeAssistantError(f"Joulina app {domain} is not installed")
 
+        contracts = contracts_from_catalog(connections)
+        target_contract = contracts.get(domain)
+        provided = (
+            {provider.capability for provider in target_contract.provides}
+            if target_contract
+            else set()
+        )
+        blockers = []
+        for consumer in contracts.values():
+            if consumer.app_id == domain:
+                continue
+            consumer_domain = str(consumer.domain or consumer.app_id)
+            if await _installed_version(hass, consumer_domain) == "0.0.0":
+                continue
+            for requirement in consumer.requires:
+                if requirement.optional or requirement.capability not in provided:
+                    continue
+                blockers.append(
+                    f"{consumer_domain} vereist {requirement.capability}"
+                )
+        if blockers:
+            raise HomeAssistantError(
+                "De app wordt nog gebruikt: " + ", ".join(sorted(blockers))
+            )
+
+        for config_entry in hass.config_entries.async_entries(domain):
+            await hass.config_entries.async_remove(config_entry.entry_id)
+        backup = await hass.async_add_executor_job(
+            _uninstall_component_sync, hass, domain
+        )
+        hass.data[DATA_RESTART_REQUIRED] = True
+        return {
+            "success": True,
+            "domain": domain,
+            "backup": backup,
+            "restart_required": True,
+        }
     async def _call_capability(call: ServiceCall) -> dict[str, Any]:
         """Route one approved consumer request to a versioned capability endpoint."""
         entry = _store_entry(hass)
@@ -863,6 +948,14 @@ def _register_services(hass: HomeAssistant) -> None:
             "remove_connection",
             _remove_connection,
             schema=vol.Schema({vol.Required(CONF_REPOSITORY): str}),
+            supports_response=SupportsResponse.ONLY,
+        )
+        async_register_admin_service(
+            hass,
+            DOMAIN,
+            "uninstall_app",
+            _uninstall_app,
+            schema=vol.Schema({vol.Required("domain"): str}),
             supports_response=SupportsResponse.ONLY,
         )
         async_register_admin_service(

@@ -86,6 +86,15 @@ save_capability_grants:
       selector:
         text:
           multiple: true
+uninstall_app:
+  name: Uninstall Joulina app
+  description: Back up and remove one app, its config entries, and its custom component.
+  fields:
+    domain:
+      name: App domain
+      required: true
+      selector:
+        text:
 rollback_app:
   name: Roll back Joulina app
   description: Restore the newest verified backup for one installed Joulina app.

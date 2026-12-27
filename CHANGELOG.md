@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.4
+
+- Add safe app uninstall from the Joulina Apps web interface.
+- Remove app config entries and component files after creating a recoverable backup.
+- Block uninstall while another installed app hard-requires one of its capabilities.
+
 ## 1.5.3
 
 - Activate safe `auto_config` apps immediately after installing or updating them from Joulina Apps.
