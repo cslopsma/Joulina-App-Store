@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.8 bootstrap / 1.5.4 Store
+
+- Resolve the current Joulina Apps commit through GitHub and download immutable Store artifacts.
+- Avoid stale `raw.githubusercontent.com/main` CDN responses during self-updates.
+
 ## 1.5.4
 
 - Add safe app uninstall from the Joulina Apps web interface.
