@@ -1,0 +1,21 @@
+name: Joulina Apps
+version: "1.0.0"
+slug: joulina_apps
+description: Install and manage the Joulina app ecosystem from one Home Assistant Apps entry.
+url: https://github.com/cslopsma/Joulina-App-Store
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: manual
+init: false
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:apps
+panel_title: Joulina Apps
+homeassistant_api: true
+host_network: false
+map:
+  - config:rw
+options: {}
+schema: {}

@@ -15,9 +15,13 @@ CHECKSUM = ROOT / "SHA256SUMS"
 
 
 def main() -> None:
-    """Package the Joulina Apps component at the custom integration root."""
+    """Synchronize native Apps bootstrap and build the standalone archive."""
     if not (COMPONENT / "manifest.json").is_file():
         raise SystemExit("Joulina Apps manifest not found")
+    embedded = ROOT / "joulina_apps" / "rootfs" / "bootstrap" / "joulina_app_store"
+    shutil.copytree(COMPONENT, embedded, dirs_exist_ok=True)
+    shutil.rmtree(embedded / "__pycache__", ignore_errors=True)
+
     OUTPUT.unlink(missing_ok=True)
     with zipfile.ZipFile(OUTPUT, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(COMPONENT.rglob("*")):

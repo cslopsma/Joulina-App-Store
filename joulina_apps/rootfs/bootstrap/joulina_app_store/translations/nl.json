@@ -1,0 +1,31 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "GitHub-toegang voor Joulina Apps",
+        "description": "Voeg een GitHub fine-grained toegangssleutel toe met alleen-lezenrecht op Contents voor de private Joulina-apps. Custom repositories voeg je later toe in het Joulina Apps-paneel.",
+        "data": {
+          "token": "GitHub-toegangssleutel",
+          "token_expires_at": "Geldig tot"
+        }
+      }
+    },
+    "error": {
+      "token_required": "Voer een GitHub-toegangssleutel in."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "GitHub-toegang aanpassen",
+        "data": {
+          "token": "GitHub-toegangssleutel",
+          "token_expires_at": "Geldig tot"
+        }
+      }
+    },
+    "error": {
+      "token_required": "Voer een GitHub-toegangssleutel in."
+    }
+  }
+}

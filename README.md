@@ -13,13 +13,15 @@ This repository contains no tracker logic, Google authentication code, account k
 
 ## Install
 
-1. Download `joulina-apps.zip` from the latest Joulina App Store release.
-2. Extract it into `/config/custom_components` so `joulina_app_store/manifest.json` exists.
-3. Restart Home Assistant.
-4. Open **Instellingen → Apps**, add **Joulina Apps**, and enter the GitHub read-only **Contents** access key.
-5. **Joulina Apps** appears in the Home Assistant sidebar and becomes the only visible Joulina store.
-6. Install or update official apps there. Required helpers are installed and started automatically.
-7. Add optional private apps under **Toegang → Custom private repositories**.
+1. Open **Instellingen → Apps → Repositories**.
+2. Add `https://github.com/cslopsma/Joulina-App-Store`.
+3. Install the **Joulina Apps** add-on from the Home Assistant Apps store and start it once.
+4. The add-on places the Joulina Apps integration under `/config/custom_components` and restarts Home Assistant once.
+5. Open **Joulina Apps** from the Home Assistant sidebar or Apps panel.
+6. Enter the GitHub read-only **Contents** key once in **Toegang**.
+7. Install official or custom Joulina apps there; required helpers are installed and started automatically.
+
+For systems without the Home Assistant Apps/Supervisor runtime, `joulina-apps.zip` remains a manual bootstrap fallback.
 
 ## Access keys and sharing
 

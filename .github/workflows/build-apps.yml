@@ -1,0 +1,13 @@
+name: Build Joulina Apps add-on
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-amd64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Joulina Apps add-on
+        run: docker build --build-arg BUILD_FROM=ghcr.io/home-assistant/amd64-base:3.21 -t joulina-apps:test joulina_apps

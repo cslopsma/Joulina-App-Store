@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.3
+
+- Publish the public repository as a native Home Assistant Apps repository.
+- Add one Joulina Apps add-on that bootstraps the Store component, panel, and sidebar.
+- Keep the private Tracking and helper repositories hidden behind the Store.
+
 ## 1.4.2
 
 - Replace external distribution metadata with the direct Home Assistant Apps bootstrap.
