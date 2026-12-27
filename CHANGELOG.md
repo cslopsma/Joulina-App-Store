@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.1 / 1.0.7 bootstrap
+
+- Show “Herstart vereist” for installed apps that are not loaded into Home Assistant yet.
+- Remove the invalid add-on ingress button; Joulina Apps is opened only from the Home Assistant sidebar.
+
 ## 1.5.0
 
 - Add versioned capability contracts for app-to-app services and events.

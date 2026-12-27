@@ -88,7 +88,7 @@ class JoulinaAppStore extends HTMLElement {
 
   status(app) {
     if (!app.installed) return { label: "Niet geïnstalleerd", className: "muted" };
-    if (this.state.restart_required) return { label: "Herstart vereist", className: "ready" };
+    if (this.state.restart_required || app.runtime_loaded === false) return { label: "Herstart vereist", className: "ready" };
     if (app.contract_health?.healthy === false) return { label: "Contract niet geladen", className: "ready" };
     if (app.update_available) return { label: "Update beschikbaar", className: "ready" };
     return { label: "Gezond en actueel", className: "current" };
@@ -101,7 +101,7 @@ class JoulinaAppStore extends HTMLElement {
     const canInstall = app.token_configured && app.connected && !accessBlocked && !incompatible;
     const installAction = accessBlocked || !app.token_configured || !app.connected ? "access" : "install";
     const installLabel = incompatible ? "Niet compatibel" : accessBlocked ? "Toegang regelen" : !canInstall ? "Verbinden" : app.installed ? "Bijwerken" : "Installeren";
-    const launchButton = app.installed
+    const launchButton = app.installed && app.runtime_loaded !== false
       ? `<button class="primary open" data-action="open" data-path="${this.escape(app.launch_path || "/joulina")}" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:open-in-app"></ha-icon> Openen</button>`
       : "";
     const rollbackButton = app.installed && app.backups?.length

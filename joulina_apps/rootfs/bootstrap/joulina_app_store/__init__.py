@@ -352,6 +352,9 @@ def _register_services(hass: HomeAssistant) -> None:
             }
             for connection in custom
         ]
+        runtime_restart_required = any(
+            app["installed"] and not app["runtime_loaded"] for app in apps
+        )
         return {
             "auth": {
                 "token_configured": global_token_configured,
@@ -366,7 +369,9 @@ def _register_services(hass: HomeAssistant) -> None:
             "addons": [dict(addon) for addon in OFFICIAL_ADDONS],
             "capabilities": capability_registry,
             "capability_grants": sorted(grants),
-            "restart_required": bool(hass.data.get(DATA_RESTART_REQUIRED, False)),
+            "restart_required": bool(
+                runtime_restart_required or hass.data.get(DATA_RESTART_REQUIRED, False)
+            ),
             "apps": apps,
         }
 
