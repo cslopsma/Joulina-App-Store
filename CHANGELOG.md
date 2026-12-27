@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.5
+
+- Add a top-level Beheeracties switch for advanced app controls.
+- Hide rollback and uninstall by default to keep normal app management simple.
+
 ## 1.0.8 bootstrap / 1.5.4 Store
 
 - Resolve the current Joulina Apps commit through GitHub and download immutable Store artifacts.

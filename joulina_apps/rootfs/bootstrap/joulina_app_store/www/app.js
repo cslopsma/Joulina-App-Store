@@ -3,6 +3,7 @@ class JoulinaAppStore extends HTMLElement {
     super();
     this.view = "apps";
     this.state = { loading: true, busy: false, apps: [], repositories: [], auth: {}, capabilities: {}, capability_grants: [] };
+    this._showAdminActions = false;
     this._error = "";
   }
 
@@ -104,10 +105,10 @@ class JoulinaAppStore extends HTMLElement {
     const launchButton = app.installed && app.runtime_loaded !== false
       ? `<button class="primary open" data-action="open" data-path="${this.escape(app.launch_path || "/joulina")}" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:open-in-app"></ha-icon> Openen</button>`
       : "";
-    const rollbackButton = app.installed && app.backups?.length
+    const rollbackButton = this._showAdminActions && app.installed && app.backups?.length
       ? `<button class="secondary" data-action="rollback" data-domain="${this.escape(app.id || app.domain)}" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:backup-restore"></ha-icon> Terugdraaien</button>`
       : "";
-    const uninstallButton = app.installed
+    const uninstallButton = this._showAdminActions && app.installed
       ? `<button class="secondary danger-button" data-action="uninstall" data-domain="${this.escape(app.id || app.domain)}" data-name="${this.escape(app.name)}" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:trash-can-outline"></ha-icon> Verwijderen</button>`
       : "";
     const storeButton = app.installed && !app.update_available
@@ -151,9 +152,16 @@ class JoulinaAppStore extends HTMLElement {
           <span class="eyebrow">Private catalogus</span>
           <h1>Jouw Joulina-apps</h1>
         </div>
-        <button class="icon-button" data-action="refresh" title="Vernieuwen" aria-label="Vernieuwen">
-          <ha-icon icon="mdi:refresh"></ha-icon>
-        </button>
+        <div class="page-tools">
+          <label class="admin-toggle" title="Toon herstel- en verwijderacties">
+            <input type="checkbox" data-action="toggle-admin-actions" ${this._showAdminActions ? "checked" : ""}>
+            <span class="toggle-track"><i></i></span>
+            <span>Beheeracties</span>
+          </label>
+          <button class="icon-button" data-action="refresh" title="Vernieuwen" aria-label="Vernieuwen">
+            <ha-icon icon="mdi:refresh"></ha-icon>
+          </button>
+        </div>
       </section>
       <div class="catalog-section"><div class="section-title"><h2>Joulina apps</h2><span>Officieel</span></div>
         <section class="catalog" aria-live="polite">${official.map((app) => this.appRow(app)).join("")}</section>
@@ -273,6 +281,14 @@ class JoulinaAppStore extends HTMLElement {
         .topbar span { color:var(--secondary-text-color); font-size:13px; }
         .content { width:min(1040px,100%); padding:48px clamp(22px,4vw,64px) 80px; }
         .page-heading { display:flex; justify-content:space-between; align-items:flex-end; gap:24px; margin-bottom:32px; }
+        .page-tools { display:flex; align-items:center; gap:12px; }
+        .admin-toggle { display:inline-flex; align-items:center; gap:8px; min-height:38px; color:var(--secondary-text-color); font-size:12px; font-weight:700; cursor:pointer; }
+        .admin-toggle input { position:absolute; width:1px; height:1px; min-height:1px; opacity:0; }
+        .toggle-track { width:38px; height:22px; border-radius:11px; background:color-mix(in srgb,var(--secondary-text-color) 30%,transparent); padding:3px; transition:background .16s ease; }
+        .toggle-track i { display:block; width:16px; height:16px; border-radius:50%; background:var(--card-background-color,#fff); box-shadow:0 1px 3px rgba(0,0,0,.35); transition:transform .16s ease; }
+        .admin-toggle input:checked + .toggle-track { background:#087f8c; }
+        .admin-toggle input:checked + .toggle-track i { transform:translateX(16px); }
+        .admin-toggle input:focus-visible + .toggle-track { outline:2px solid #087f8c; outline-offset:2px; }
         .eyebrow { display:block; color:#087f8c; font-size:12px; font-weight:800; text-transform:uppercase; margin-bottom:9px; }
         h1 { margin:0; font-size:34px; line-height:1.08; font-weight:730; }
         h2,p { margin-top:0; }
@@ -503,6 +519,11 @@ class JoulinaAppStore extends HTMLElement {
   }
 
   async action(name, button) {
+    if (name === "toggle-admin-actions") {
+      this._showAdminActions = Boolean(button?.checked);
+      this.render();
+      return;
+    }
     if (name === "open") {
       const path = button?.dataset.path || "/joulina";
       const app = (this.state.apps || []).find((item) => item.launch_path === path);
