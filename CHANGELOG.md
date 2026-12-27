@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.8
+
+- Delay the one-time Home Assistant restart so Supervisor can finish the add-on update successfully first.
+- Avoid transient update-failed messages when the update itself completed correctly.
+
 ## 1.5.7
 
 - Restore the normal Home Assistant Apps update flow for Joulina Apps Store.

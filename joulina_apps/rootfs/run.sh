@@ -22,8 +22,11 @@ elif [ ! -f "$CONFIGURATION" ]; then
 fi
 
 if [ "$changed" -eq 1 ]; then
-    bashio::log.info "Joulina Apps Store installed from this add-on. Restarting Home Assistant once."
-    bashio::core.restart
+    bashio::log.info "Joulina Apps Store installed from this add-on. Restarting Home Assistant after startup completes."
+    (
+        sleep 15
+        bashio::core.restart || bashio::log.warning "Home Assistant restart must be completed manually"
+    ) &
 fi
 
 bashio::log.info "Joulina Apps is ready. Store updates are delivered through Home Assistant Apps."
