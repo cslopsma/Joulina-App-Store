@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.7
+
+- Allow repeated browser start requests while the same module is still launching.
+
 ## 1.7.6
 
 - Prevent a double slash in the noVNC WebSocket URL under Home Assistant.

@@ -254,8 +254,6 @@ def request_module(request: web.Request) -> tuple[str, str]:
 
 async def start_browser(request: web.Request) -> web.StreamResponse:
     owner, module_id = request_module(request)
-    if runtime.start_task and not runtime.start_task.done():
-        raise web.HTTPConflict(text="Er wordt al een browser gestart")
     if not runtime.start_task or runtime.start_task.done():
         runtime.start_task = asyncio.create_task(
             runtime.ensure_started(owner, module_id)
