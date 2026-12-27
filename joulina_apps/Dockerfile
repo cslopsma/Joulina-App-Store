@@ -20,6 +20,7 @@ COPY rootfs/google_auth/app /app
 COPY rootfs/google_auth/novnc/index.html /usr/share/novnc/index.html
 COPY rootfs/bootstrap /bootstrap
 COPY rootfs/module_supervisor.py /app/module_supervisor.py
+COPY rootfs/google_auth_launcher.py /app/google_auth_launcher.py
 COPY rootfs/run.sh /run.sh
 RUN chmod a+x /run.sh
 

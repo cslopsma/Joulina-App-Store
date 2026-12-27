@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.4
+
+- Start the Chromium/X11/VNC Google Auth stack only when the ingress browser is opened.
+- Stop the Google Auth runtime after fifteen minutes without VNC activity.
+- Keep Joulina Store and Core module supervision running independently.
+
 ## 1.6.3
 
 - Keep Joulina Core running when the Google Auth browser fails to start.

@@ -29,23 +29,6 @@ if [ "$changed" -eq 1 ]; then
     ) &
 fi
 
-export DISPLAY=:99
-export XDG_RUNTIME_DIR=/tmp/runtime-root
-mkdir -p "$XDG_RUNTIME_DIR" /data/chrome-profile
-chmod 700 "$XDG_RUNTIME_DIR"
-
-bashio::log.info "Joulina Apps Core is ready. Store modules and Google Auth runtime are active."
+bashio::log.info "Joulina Apps Core is ready. Google Auth starts only when opened."
 python3 /app/module_supervisor.py &
-Xvfb :99 -screen 0 1440x900x24 -nolisten tcp &
-fluxbox &
-x11vnc -display :99 -forever -shared -rfbport 5900 -nopw -quiet &
-websockify --web=/usr/share/novnc 8099 localhost:5900 &
-
-while true; do
-    if python3 /app/auth_bridge.py; then
-        bashio::log.info "Google Auth browser completed normally"
-    else
-        bashio::log.warning "Google Auth browser stopped; Joulina Apps remains active. Check /tmp/joulina-chromedriver.log."
-    fi
-    sleep 10
-done
+exec python3 /app/google_auth_launcher.py
