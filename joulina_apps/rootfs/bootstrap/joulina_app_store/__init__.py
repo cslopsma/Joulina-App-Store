@@ -137,20 +137,31 @@ def _auto_configurable_domains_sync(hass: HomeAssistant) -> list[str]:
     return sorted(domains)
 
 
+async def _auto_configure_domain(hass: HomeAssistant, domain: str) -> bool:
+    """Create one zero-input config entry and report whether activation completed."""
+    if hass.config_entries.async_entries(domain):
+        return True
+    flow = await hass.config_entries.flow.async_init(
+        domain, context={"source": "user"}
+    )
+    if flow.get("type") == "create_entry":
+        return True
+    if flow.get("type") == "form" and flow.get("flow_id"):
+        result = await hass.config_entries.flow.async_configure(
+            flow["flow_id"], {}
+        )
+        return result.get("type") == "create_entry"
+    return False
+
+
 async def _auto_configure_installed_apps(hass: HomeAssistant) -> None:
-    """Create one config entry for safe installed apps that require no user input."""
+    """Create config entries for safe installed apps that require no user input."""
     domains = await hass.async_add_executor_job(
         _auto_configurable_domains_sync, hass
     )
     for domain in domains:
-        if hass.config_entries.async_entries(domain):
-            continue
         try:
-            flow = await hass.config_entries.flow.async_init(
-                domain, context={"source": "user"}
-            )
-            if flow.get("type") == "form" and flow.get("flow_id"):
-                await hass.config_entries.flow.async_configure(flow["flow_id"], {})
+            await _auto_configure_domain(hass, domain)
         except Exception:  # noqa: BLE001 - one optional app must not block the Store
             continue
 
@@ -672,10 +683,30 @@ def _register_services(hass: HomeAssistant) -> None:
         hass.config_entries.async_update_entry(
             entry, data={**entry.data, CONF_REPOSITORIES: repositories}
         )
+        auto_configured = False
+        if result.contract and result.contract.get("auto_config") is True:
+            try:
+                auto_configured = await _auto_configure_domain(hass, result.domain)
+            except Exception as err:  # noqa: BLE001 - report activation without hiding install
+                auto_configured = False
+                if not hass.config_entries.async_entries(result.domain):
+                    raise HomeAssistantError(
+                        f"{result.name} was installed but could not be activated: {err}"
+                    ) from err
+        if (
+            result.contract
+            and result.contract.get("auto_config") is True
+            and not auto_configured
+            and not hass.config_entries.async_entries(result.domain)
+        ):
+            raise HomeAssistantError(
+                f"{result.name} was installed but its automatic activation did not complete"
+            )
         return {
             "success": True,
             "version": result.version,
             "domain": result.domain,
+            "auto_configured": auto_configured,
             "backup": str(result.backup_path) if result.backup_path else None,
             "restart_required": True,
         }

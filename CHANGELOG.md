@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.3
+
+- Activate safe `auto_config` apps immediately after installing or updating them from Joulina Apps.
+- Report incomplete automatic activation instead of sending users to the Integrations screen.
+
 ## 1.5.2
 
 - Automatically activate installed Joulina apps that explicitly declare a zero-input configuration flow.
