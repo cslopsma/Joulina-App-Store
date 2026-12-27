@@ -279,7 +279,7 @@ async function poll() {{
       window.opener?.postMessage({{
         type: 'joulina-google-auth-status', state: 'running'
       }}, location.origin);
-      location.replace('vnc.html?autoconnect=true&resize=scale&reconnect=true&path=/joulina_app_store/browser/websockify');
+      location.replace('vnc.html?autoconnect=true&resize=scale&reconnect=true&path=joulina_app_store/browser/websockify');
     }}
     if (data.state === 'error') {{
       clearInterval(timer);

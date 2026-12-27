@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.6
+
+- Prevent a double slash in the noVNC WebSocket URL under Home Assistant.
+
 ## 1.7.5
 
 - Route noVNC WebSocket connections through the authenticated Joulina browser proxy path.
