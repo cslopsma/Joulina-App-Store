@@ -2,12 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "GitHub access for Joulina Apps",
-        "description": "Add a GitHub fine-grained access key with read-only Contents permission for the Joulina private apps. Custom repositories can be added later from the Joulina Apps panel.",
-        "data": {
-          "token": "GitHub access key",
-          "token_expires_at": "Valid until"
-        }
+        "title": "Start Joulina Apps",
+        "description": "Activate the Joulina web interface first. Add the GitHub access key later from the Access section in Joulina Apps."
       }
     },
     "error": {

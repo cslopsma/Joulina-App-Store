@@ -20,24 +20,14 @@ class JoulinaAppStoreConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Collect one global GitHub access key for the Joulina catalog."""
+        """Create the Joulina Apps entry without requiring credentials."""
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
         if user_input is not None:
-            token = user_input[CONF_TOKEN].strip()
-            if not token:
-                return self.async_show_form(
-                    step_id="user",
-                    data_schema=self._schema(""),
-                    errors={CONF_TOKEN: "token_required"},
-                )
-            data = {CONF_TOKEN: token}
-            if expires_at := user_input.get(CONF_TOKEN_EXPIRES_AT, "").strip():
-                data[CONF_TOKEN_EXPIRES_AT] = expires_at
             await self.async_set_unique_id(DOMAIN)
-            return self.async_create_entry(title="Joulina Apps", data=data)
+            return self.async_create_entry(title="Joulina Apps", data={})
 
-        return self.async_show_form(step_id="user", data_schema=self._schema(""))
+        return self.async_show_form(step_id="user", data_schema=vol.Schema({}))
 
     @staticmethod
     @callback
