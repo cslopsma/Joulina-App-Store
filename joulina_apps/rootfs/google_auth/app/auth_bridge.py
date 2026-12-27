@@ -46,20 +46,32 @@ def write_status(driver, title: str, message: str, *, error: bool = False) -> No
 
 
 def create_driver():
-    """Create Chromium in the visible X11 session used by HA Ingress."""
-    options = webdriver.ChromeOptions()
-    options.binary_location = "/usr/bin/chromium-browser"
-    options.add_argument("--no-sandbox")
-    options.add_argument("--disable-dev-shm-usage")
-    options.add_argument("--no-first-run")
-    options.add_argument("--no-default-browser-check")
-    options.add_argument("--disable-features=FedCm")
-    options.add_argument("--start-maximized")
-    options.add_argument(f"--user-data-dir={PROFILE_PATH}")
-    return webdriver.Chrome(
-        service=Service("/usr/bin/chromedriver"),
-        options=options,
-    )
+    """Create Chromium with bounded retries in the visible X11 session."""
+    from selenium.common.exceptions import WebDriverException
+
+    last_error: Exception | None = None
+    for attempt in range(3):
+        options = webdriver.ChromeOptions()
+        options.binary_location = "/usr/bin/chromium-browser"
+        options.add_argument("--no-sandbox")
+        options.add_argument("--disable-dev-shm-usage")
+        options.add_argument("--disable-gpu")
+        options.add_argument("--no-first-run")
+        options.add_argument("--no-default-browser-check")
+        options.add_argument("--disable-features=FedCm")
+        options.add_argument("--start-maximized")
+        options.add_argument(f"--user-data-dir={PROFILE_PATH}-{attempt}")
+        service = Service(
+            "/usr/bin/chromedriver",
+            service_args=["--verbose", "--log-path=/tmp/joulina-chromedriver.log"],
+        )
+        try:
+            return webdriver.Chrome(service=service, options=options)
+        except (TimeoutError, WebDriverException) as err:
+            last_error = err
+            service.stop()
+            time.sleep(attempt + 2)
+    raise RuntimeError(f"Chromium kon niet starten: {last_error}")
 
 
 def wait_for_oauth_cookie(driver) -> str:

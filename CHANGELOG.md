@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.3
+
+- Keep Joulina Core running when the Google Auth browser fails to start.
+- Retry Chromium/ChromeDriver startup with isolated profiles and diagnostics.
+- Prevent browser timeout crashes from stopping the Store or supervised modules.
+
 ## 1.6.2
 
 - Add a dedicated Instellingen view for Core modules, capability APIs, and data permissions.

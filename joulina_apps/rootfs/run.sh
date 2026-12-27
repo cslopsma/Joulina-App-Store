@@ -40,4 +40,12 @@ Xvfb :99 -screen 0 1440x900x24 -nolisten tcp &
 fluxbox &
 x11vnc -display :99 -forever -shared -rfbport 5900 -nopw -quiet &
 websockify --web=/usr/share/novnc 8099 localhost:5900 &
-exec python3 /app/auth_bridge.py
+
+while true; do
+    if python3 /app/auth_bridge.py; then
+        bashio::log.info "Google Auth browser completed normally"
+    else
+        bashio::log.warning "Google Auth browser stopped; Joulina Apps remains active. Check /tmp/joulina-chromedriver.log."
+    fi
+    sleep 10
+done
