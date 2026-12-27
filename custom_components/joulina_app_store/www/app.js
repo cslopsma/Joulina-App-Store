@@ -397,7 +397,7 @@ class JoulinaAppStore extends HTMLElement {
           <div class="secure-note">Private tokens blijven in Home Assistant en worden nooit naar deze pagina teruggestuurd.</div>
         </aside>
         <main>
-          <header class="topbar"><strong>Joulina Apps</strong><span>${this.escape(this._panel?.config?.title || "Privé apps, lokaal beheerd")}</span></header>
+          <header class="topbar"><strong>Joulina Apps</strong><span>Store ${this.escape(this.state.store_version || "—")} · Privé apps, lokaal beheerd</span></header>
           <div class="content">
             ${restart ? `<div class="banner"><span><strong>Installatie gereed.</strong> Herstart Home Assistant om de nieuwe versie te laden.</span><button data-action="restart">Herstarten</button></div>` : ""}
             ${((error && this.view === "apps") || this._error) ? `<div class="banner error"><span>${this.escape(this._error || error)}</span></div>` : ""}

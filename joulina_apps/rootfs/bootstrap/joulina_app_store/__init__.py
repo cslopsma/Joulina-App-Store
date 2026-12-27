@@ -439,6 +439,7 @@ def _register_services(hass: HomeAssistant) -> None:
             app["installed"] and not app["runtime_loaded"] for app in apps
         )
         return {
+            "store_version": VERSION,
             "auth": {
                 "token_configured": global_token_configured,
                 "connected": global_token_configured and days_left != 0,

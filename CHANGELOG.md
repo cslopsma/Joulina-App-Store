@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.6
+
+- Show the self-updating Store component version in the Joulina panel.
+- Keep the stable add-on/bootstrap version separate from the Store version.
+
 ## 1.5.5
 
 - Add a top-level Beheeracties switch for advanced app controls.
