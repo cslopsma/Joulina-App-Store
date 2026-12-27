@@ -9,6 +9,7 @@ import zipfile
 import pytest
 
 from custom_components.joulina_app_store.store import (
+    JoulinaAppStore,
     UpdateError,
     expected_checksum,
     parse_release,
@@ -16,6 +17,26 @@ from custom_components.joulina_app_store.store import (
 )
 
 REPOSITORY = "owner/private-repo"
+
+
+class FakeConfig:
+    """Minimal Home Assistant config path helper."""
+
+    def __init__(self, root) -> None:
+        """Store the temporary config root."""
+        self.root = root
+
+    def path(self, *parts: str) -> str:
+        """Build a path below the temporary config root."""
+        return str(self.root.joinpath(*parts))
+
+
+class FakeHass:
+    """Minimal Home Assistant instance for local installer tests."""
+
+    def __init__(self, config_root) -> None:
+        """Attach the fake config."""
+        self.config = FakeConfig(config_root)
 
 
 def release(assets: list[dict] | None = None) -> dict:
@@ -81,3 +102,23 @@ def test_verify_archive_rejects_unsafe_paths() -> None:
     digest = hashlib.sha256(payload).hexdigest()
     with pytest.raises(UpdateError, match="unsafe path"):
         verify_archive(payload, f"{digest}  joulina-tracking.zip")
+
+
+def test_install_archive_creates_deleted_component_without_backup(tmp_path) -> None:
+    """A first install succeeds when the target component directory is absent."""
+    payload = archive_bytes(
+        {
+            "manifest.json": b'{"domain":"joulina_tracking","version":"0.3.16"}',
+            "__init__.py": b"DOMAIN = 'joulina_tracking'",
+        }
+    )
+    checksum = f"{hashlib.sha256(payload).hexdigest()}  joulina-tracking.zip"
+    archive = verify_archive(payload, checksum)
+    store = JoulinaAppStore(FakeHass(tmp_path), REPOSITORY, "token")
+
+    backup = store._install_archive(archive, "0.3.16")
+
+    component = tmp_path / "custom_components" / "joulina_tracking"
+    assert backup is None
+    assert (component / "manifest.json").is_file()
+    assert not list((tmp_path / "custom_components").glob(".joulina_tracking_install_*"))

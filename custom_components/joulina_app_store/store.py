@@ -141,7 +141,7 @@ class JoulinaAppStore:
                 raise UpdateError(f"GitHub release request failed with HTTP {response.status}")
             return parse_release(await response.json(), self.repository)
 
-    async def install(self, release: ReleaseInfo) -> Path:
+    async def install(self, release: ReleaseInfo) -> Path | None:
         """Download and install a validated release."""
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -168,39 +168,45 @@ class JoulinaAppStore:
             self._install_archive, archive, release.version
         )
 
-    def _install_archive(self, archive: zipfile.ZipFile, version: str) -> Path:
-        """Install an archive with a timestamped rollback backup."""
+    def _install_archive(self, archive: zipfile.ZipFile, version: str) -> Path | None:
+        """Install an archive with rollback when a previous component exists."""
         from homeassistant.util.dt import utcnow
 
         component_dir = Path(self.hass.config.path("custom_components", TARGET_DOMAIN))
         backups_dir = Path(self.hass.config.path("backups", TARGET_DOMAIN))
-        work_dir = component_dir.parent / f".{TARGET_DOMAIN}_update_{version}"
+        work_dir = component_dir.parent / f".{TARGET_DOMAIN}_install_{version}"
         backup_dir = backups_dir / f"{version}-{utcnow().strftime('%Y%m%d-%H%M%S-%f')}"
+        backup_created = False
 
+        for stale_dir in component_dir.parent.glob(f".{TARGET_DOMAIN}_update_*"):
+            if stale_dir.is_dir():
+                shutil.rmtree(stale_dir, ignore_errors=True)
         shutil.rmtree(work_dir, ignore_errors=True)
         work_dir.mkdir(parents=True)
-        archive.extractall(work_dir)
-
-        manifest_path = work_dir / "manifest.json"
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
-        if manifest.get("domain") != TARGET_DOMAIN:
-            raise UpdateError("Downloaded manifest has the wrong integration domain")
-        if normalize_version(str(manifest.get("version", ""))) != normalize_version(version):
-            raise UpdateError("Downloaded manifest version does not match the release tag")
-
-        backups_dir.mkdir(parents=True, exist_ok=True)
-        if component_dir.exists():
-            shutil.copytree(component_dir, backup_dir)
-
         try:
-            shutil.rmtree(component_dir)
-            shutil.move(str(work_dir), str(component_dir))
-        except Exception as err:
-            shutil.rmtree(component_dir, ignore_errors=True)
-            if backup_dir.exists():
-                shutil.copytree(backup_dir, component_dir)
-            raise UpdateError("Installation failed; previous component restored") from err
+            archive.extractall(work_dir)
+            manifest_path = work_dir / "manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+            if manifest.get("domain") != TARGET_DOMAIN:
+                raise UpdateError("Downloaded manifest has the wrong integration domain")
+            if normalize_version(str(manifest.get("version", ""))) != normalize_version(version):
+                raise UpdateError("Downloaded manifest version does not match the release tag")
+
+            if component_dir.exists():
+                backups_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copytree(component_dir, backup_dir)
+                backup_created = True
+
+            try:
+                shutil.rmtree(component_dir, ignore_errors=True)
+                shutil.copytree(work_dir, component_dir)
+            except Exception as err:
+                shutil.rmtree(component_dir, ignore_errors=True)
+                if backup_created:
+                    shutil.copytree(backup_dir, component_dir)
+                    raise UpdateError("Installation failed; previous component restored") from err
+                raise UpdateError("Installation failed; partial component removed") from err
+
+            return backup_dir if backup_created else None
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
-
-        return backup_dir

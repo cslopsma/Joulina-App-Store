@@ -43,9 +43,8 @@ class JoulinaAppStoreEntity(UpdateEntity):
         self.hass = hass
         self.entry = entry
         self._release: ReleaseInfo | None = None
-        installed = self._installed_version()
-        self._attr_installed_version = installed
-        self._attr_latest_version = installed
+        self._attr_installed_version = "0.0.0"
+        self._attr_latest_version = "0.0.0"
         self._attr_available = True
         self._attr_in_progress = False
         self._attr_release_url = None
@@ -61,8 +60,8 @@ class JoulinaAppStoreEntity(UpdateEntity):
             "restart_required": self._attr_restart_required,
         }
 
-    def _installed_version(self) -> str:
-        """Read the target component version even when that component cannot load."""
+    def _installed_version_sync(self) -> str:
+        """Read the target version outside Home Assistant's event loop."""
         manifest_path = Path(
             self.hass.config.path("custom_components", TARGET_DOMAIN, "manifest.json")
         )
@@ -71,6 +70,10 @@ class JoulinaAppStoreEntity(UpdateEntity):
             return str(manifest.get("version") or "0.0.0")
         except (OSError, ValueError):
             return "0.0.0"
+
+    async def _installed_version(self) -> str:
+        """Read the target version in the executor."""
+        return await self.hass.async_add_executor_job(self._installed_version_sync)
 
     def _store(self) -> JoulinaAppStore:
         """Build the App Store connection from private config-entry credentials."""
@@ -82,7 +85,7 @@ class JoulinaAppStoreEntity(UpdateEntity):
 
     async def async_update(self) -> None:
         """Check the configured private repository for its latest release."""
-        self._attr_installed_version = self._installed_version()
+        self._attr_installed_version = await self._installed_version()
         try:
             self._release = await self._store().latest_release()
         except UpdateError as err:
@@ -105,7 +108,7 @@ class JoulinaAppStoreEntity(UpdateEntity):
         if version not in (None, self._release.version):
             raise UpdateError("The requested version is not available")
 
-        installed = AwesomeVersion(normalize_version(self._installed_version()))
+        installed = AwesomeVersion(normalize_version(await self._installed_version()))
         available = AwesomeVersion(normalize_version(self._release.version))
         if available <= installed:
             return
@@ -121,14 +124,15 @@ class JoulinaAppStoreEntity(UpdateEntity):
         self._attr_latest_version = self._release.version
         self._attr_release_summary = "Restart Home Assistant to load this version."
         self._attr_restart_required = True
+        backup_text = f" Backup: {backup_path}." if backup_path else ""
         await self.hass.services.async_call(
             "persistent_notification",
             "create",
             {
                 "title": "Joulina-Tracking update installed",
                 "message": (
-                    f"Version {self._release.version} is installed. "
-                    f"Backup: {backup_path}. Restart Home Assistant to load it."
+                    f"Version {self._release.version} is installed."
+                    f"{backup_text} Restart Home Assistant to load it."
                 ),
                 "notification_id": "joulina_app_store_release",
             },

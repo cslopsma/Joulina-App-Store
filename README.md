@@ -24,4 +24,4 @@ This repository contains no tracker logic, Google authentication code, account k
 
 ## Separate responsibilities
 
-HACS maintains this public App Store. The App Store reads private Joulina repositories independently, so an import or dependency failure in `joulina_tracking` cannot disable recovery or installation.
+HACS maintains this public App Store. The App Store reads private Joulina repositories independently, so an import or dependency failure in `joulina_tracking` cannot disable recovery or installation. It supports clean first installs after the target component was removed and removes stale failed-install work directories automatically.
