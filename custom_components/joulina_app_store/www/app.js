@@ -227,7 +227,7 @@ class JoulinaAppStore extends HTMLElement {
     const repositories = this.state.repositories || [];
     return `
       <section class="page-heading">
-        <div><span class="eyebrow">Instellingen</span><h1>GitHub-toegang</h1></div>
+        <div><span class="eyebrow">Toegang</span><h1>GitHub en repositories</h1></div>
         <span class="connection ${auth.expired ? "disconnected" : auth.token_configured ? "connected" : "disconnected"}"><i></i>${auth.expired ? "Sleutel verlopen" : auth.token_configured ? (auth.days_left === null ? "Sleutel opgeslagen" : `${auth.days_left} dagen geldig`) : "Geen sleutel"}</span>
       </section>
       <div class="access-actions">
@@ -249,6 +249,27 @@ class JoulinaAppStore extends HTMLElement {
           ${repositories.length ? repositories.map((repo) => `<article class="repository-row"><div><strong>${this.escape(repo.name)}</strong><span>${this.escape(repo.repository)}</span></div><div class="repository-actions"><span class="status ${repo.uses_global_token ? "current" : "ready"}">${repo.uses_global_token ? "Globale sleutel" : "Eigen sleutel"}</span><button class="icon-button" data-action="remove-repository" data-repository="${this.escape(repo.repository)}" title="Verwijderen" aria-label="Verwijderen"><ha-icon icon="mdi:trash-can-outline"></ha-icon></button></div></article>`).join("") : `<div class="empty-repositories">Nog geen custom repositories toegevoegd.</div>`}
         </div>
       </section>
+    `;
+  }
+
+  renderCoreSettings() {
+    const modules = this.state.core_modules || [];
+    return `
+      <section class="capability-section">
+        <div class="section-title"><div><h2>Core</h2><p>Versie en runtimeprocessen van Joulina Core.</p></div><span>Store ${this.escape(this.state.store_version || "—")}</span></div>
+        <div class="capability-list">
+          ${modules.length ? modules.map((module) => `<article class="capability-row"><div><strong>${this.escape(module.id)} <small>v${this.escape(module.version || "?")}</small></strong><span>${this.escape(module.owner)}${module.pid ? ` · PID ${this.escape(module.pid)}` : ""}</span>${module.error ? `<span class="contract-error-text">${this.escape(module.error)}</span>` : ""}</div><span class="status ${module.state === "running" ? "current" : "ready"}">${module.state === "running" ? "Actief" : "Fout"}</span></article>`).join("") : `<div class="empty-repositories">Er draaien momenteel geen extra Core-modules.</div>`}
+        </div>
+      </section>
+    `;
+  }
+
+  renderSettings() {
+    return `
+      <section class="page-heading">
+        <div><span class="eyebrow">Systeem</span><h1>Instellingen</h1></div>
+      </section>
+      ${this.renderCoreSettings()}
       ${this.renderCapabilityAccess()}
     `;
   }
@@ -344,7 +365,8 @@ class JoulinaAppStore extends HTMLElement {
         .expiry-note.soon { color:var(--warning-color,#d08a00); }
         .expiry-note.expired { color:var(--error-color,#c83d3d); }
         .repository-section { margin-top:48px; }
-        .capability-section { margin-top:48px; }
+        .capability-section { margin-top:0; margin-bottom:48px; }
+        .contract-error-text { color:var(--error-color,#c83d3d) !important; }
         .capability-list { border-top:1px solid var(--divider-color); }
         .capability-row,.permission-row { display:flex; align-items:center; justify-content:space-between; gap:18px; min-height:76px; padding:16px 0; border-bottom:1px solid var(--divider-color); }
         .capability-row > div:first-child { display:grid; gap:5px; }
@@ -392,7 +414,7 @@ class JoulinaAppStore extends HTMLElement {
         .empty-state { padding:64px 0; text-align:center; color:var(--secondary-text-color); }
         .empty-state ha-icon { --mdc-icon-size:42px; }
         .loading { min-height:360px; display:grid; place-items:center; color:var(--secondary-text-color); }
-        @media(max-width:760px) { .shell { grid-template-columns:1fr; } aside { position:static; height:auto; padding:18px 20px 12px; border-right:0; border-bottom:1px solid var(--divider-color); } .brand { margin:0 0 14px; } nav { grid-template-columns:1fr 1fr; } .secure-note { display:none; } .topbar { height:56px; } .content { padding-top:30px; } h1 { font-size:28px; } .app-row { align-items:stretch; flex-direction:column; } .app-actions { align-self:flex-start; flex-wrap:wrap; } .form-section,.repository-form { grid-template-columns:1fr; gap:18px; } .section-title,.repository-row { align-items:flex-start; flex-direction:column; } .repository-actions { width:100%; justify-content:space-between; } }
+        @media(max-width:760px) { .shell { grid-template-columns:1fr; } aside { position:static; height:auto; padding:18px 20px 12px; border-right:0; border-bottom:1px solid var(--divider-color); } .brand { margin:0 0 14px; } nav { grid-template-columns:repeat(3,minmax(0,1fr)); } nav button { justify-content:center; padding-inline:8px; } .secure-note { display:none; } .topbar { height:56px; } .content { padding-top:30px; } h1 { font-size:28px; } .page-heading { align-items:flex-start; flex-direction:column; } .page-tools { width:100%; justify-content:space-between; } .app-row { align-items:stretch; flex-direction:column; } .app-actions { align-self:flex-start; flex-wrap:wrap; } .form-section,.repository-form { grid-template-columns:1fr; gap:18px; } .section-title,.repository-row { align-items:flex-start; flex-direction:column; } .repository-actions { width:100%; justify-content:space-between; } }
         @media(max-width:520px) { .app-identity { grid-template-columns:64px 1fr; gap:16px; } .app-mark { width:64px; height:64px; } .app-mark span { font-size:30px; } .metadata { display:grid; gap:7px; } .banner { align-items:stretch; flex-direction:column; } .form-actions { flex-direction:column-reverse; } .form-actions .primary { width:100%; } }
       </style>
       <div class="shell">
@@ -401,6 +423,7 @@ class JoulinaAppStore extends HTMLElement {
           <nav>
             <button class="${this.view === "apps" ? "active" : ""}" data-view="apps"><ha-icon icon="mdi:view-grid-outline"></ha-icon> Apps</button>
             <button class="${this.view === "access" ? "active" : ""}" data-view="access"><ha-icon icon="mdi:shield-key-outline"></ha-icon> Toegang</button>
+            <button class="${this.view === "settings" ? "active" : ""}" data-view="settings"><ha-icon icon="mdi:cog-outline"></ha-icon> Instellingen</button>
           </nav>
           <div class="secure-note">Private tokens blijven in Home Assistant en worden nooit naar deze pagina teruggestuurd.</div>
         </aside>
@@ -409,7 +432,7 @@ class JoulinaAppStore extends HTMLElement {
           <div class="content">
             ${restart ? `<div class="banner"><span><strong>Installatie gereed.</strong> Herstart Home Assistant om de nieuwe versie te laden.</span><button data-action="restart">Herstarten</button></div>` : ""}
             ${((error && this.view === "apps") || this._error) ? `<div class="banner error"><span>${this.escape(this._error || error)}</span></div>` : ""}
-            ${this.state.loading ? `<div class="loading"><ha-circular-progress active></ha-circular-progress></div>` : this.view === "apps" ? this.renderApps() : this.renderAccess()}
+            ${this.state.loading ? `<div class="loading"><ha-circular-progress active></ha-circular-progress></div>` : this.view === "apps" ? this.renderApps() : this.view === "access" ? this.renderAccess() : this.renderSettings()}
           </div>
         </main>
       </div>

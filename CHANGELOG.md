@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.2
+
+- Add a dedicated Instellingen view for Core modules, capability APIs, and data permissions.
+- Keep Toegang focused on GitHub credentials and custom repositories.
+- Improve three-view navigation on mobile.
+
 ## 1.6.1
 
 - Normalize empty optional contract fields so installed apps correctly report their capabilities as available.
