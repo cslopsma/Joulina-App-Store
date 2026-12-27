@@ -1,9 +1,24 @@
 get_store:
-  name: Read App Store
-  description: Return safe catalog and connection status for the Joulina App Store panel.
+  name: Read Joulina Apps catalog
+  description: Return the official catalog, custom repositories, and safe access status.
+save_access_key:
+  name: Save global GitHub access key
+  description: Save or clear the access key used for official and custom private apps.
+  fields:
+    token:
+      name: GitHub access key
+      required: false
+      selector:
+        text:
+          type: password
+    clear_token:
+      name: Clear key
+      required: false
+      selector:
+        boolean:
 save_connection:
-  name: Save private repository connection
-  description: Save or clear GitHub access without returning the token.
+  name: Add custom private repository
+  description: Add or update a custom Joulina private repository.
   fields:
     repository:
       name: Private repository
@@ -17,10 +32,25 @@ save_connection:
         text:
           type: password
     clear_token:
-      name: Clear token
+      name: Use global key
       required: false
       selector:
         boolean:
+remove_connection:
+  name: Remove custom repository
+  description: Remove a custom private repository without uninstalling its app.
+  fields:
+    repository:
+      name: Private repository
+      required: true
+      selector:
+        text:
 install_app:
-  name: Install Joulina-Tracking
-  description: Verify and install the latest private Joulina-Tracking release.
+  name: Install catalog app
+  description: Verify and install the latest private release for a catalog repository.
+  fields:
+    repository:
+      name: App repository
+      required: true
+      selector:
+        text:

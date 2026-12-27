@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- Separate official Joulina apps from custom private repositories in the catalog.
+- Add a global GitHub access key with optional per-repository key overrides.
+- Discover the installed app domain and launch path from its validated manifest.
+- Add multiple custom repository management actions without duplicate App Store entries.
+- Bundle the J logo as the official HACS brand icon.
+
 ## 1.1.0
 
 - Replace the update entity and separate settings flow with one Joulina Apps panel backed by the App Store service layer.

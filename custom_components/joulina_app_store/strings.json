@@ -2,30 +2,28 @@
   "config": {
     "step": {
       "user": {
-        "title": "Private toegang voor Joulina Apps",
-        "description": "Add a GitHub fine-grained token with read-only Contents access to the private repository. The token stays in this Home Assistant config entry and is never included in the public App Store.",
+        "title": "GitHub access for Joulina Apps",
+        "description": "Add a GitHub fine-grained access key with read-only Contents permission for the Joulina private apps. Custom repositories can be added later from the Joulina Apps panel.",
         "data": {
-          "repository": "Private repository",
-          "token": "GitHub token"
+          "token": "GitHub access key"
         }
       }
     },
     "error": {
-      "invalid_repository": "Use the owner/repository format."
+      "token_required": "Enter a GitHub access key."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Update private GitHub access",
+        "title": "Update GitHub access",
         "data": {
-          "repository": "Private repository",
-          "token": "GitHub token"
+          "token": "GitHub access key"
         }
       }
     },
     "error": {
-      "invalid_repository": "Use the owner/repository format."
+      "token_required": "Enter a GitHub access key."
     }
   }
 }

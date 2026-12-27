@@ -93,14 +93,19 @@ def test_parse_release_accepts_only_matching_github_assets() -> None:
 def test_expected_checksum_accepts_normal_sha256sum_format() -> None:
     """The checksum parser supports standard SHA-256 output."""
     digest = "a" * 64
-    assert expected_checksum(f"{digest}  joulina-tracking.zip\n") == digest
+    assert (
+        expected_checksum(f"{digest}  custom-joulina-app.zip\n", "custom-joulina-app.zip")
+        == digest
+    )
 
 
 def test_verify_archive_rejects_checksum_mismatch() -> None:
     """A changed release archive cannot be installed."""
     payload = archive_bytes({"manifest.json": b"{}", "__init__.py": b""})
     with pytest.raises(UpdateError, match="checksum mismatch"):
-        verify_archive(payload, f"{'0' * 64}  joulina-tracking.zip")
+        verify_archive(
+            payload, f"{'0' * 64}  custom-joulina-app.zip", "custom-joulina-app.zip"
+        )
 
 
 def test_verify_archive_rejects_unsafe_paths() -> None:
@@ -110,24 +115,31 @@ def test_verify_archive_rejects_unsafe_paths() -> None:
     )
     digest = hashlib.sha256(payload).hexdigest()
     with pytest.raises(UpdateError, match="unsafe path"):
-        verify_archive(payload, f"{digest}  joulina-tracking.zip")
+        verify_archive(payload, f"{digest}  custom-joulina-app.zip", "custom-joulina-app.zip")
 
 
 def test_install_archive_creates_deleted_component_without_backup(tmp_path) -> None:
     """A first install succeeds when the target component directory is absent."""
     payload = archive_bytes(
         {
-            "manifest.json": b'{"domain":"joulina_tracking","version":"0.3.16"}',
+            "manifest.json": (
+                b'{"domain":"joulina_tracking","name":"Joulina-Tracking",'
+                b'"version":"0.3.16"}'
+            ),
             "__init__.py": b"DOMAIN = 'joulina_tracking'",
         }
     )
-    checksum = f"{hashlib.sha256(payload).hexdigest()}  joulina-tracking.zip"
-    archive = verify_archive(payload, checksum)
+    asset_name = "joulina-tracking.zip"
+    checksum = f"{hashlib.sha256(payload).hexdigest()}  {asset_name}"
+    archive = verify_archive(payload, checksum, asset_name)
     store = JoulinaAppStore(FakeHass(tmp_path), REPOSITORY, "token")
 
-    backup = store._install_archive(archive, "0.3.16")
+    result = store._install_archive(archive, "0.3.16")
 
     component = tmp_path / "custom_components" / "joulina_tracking"
-    assert backup is None
+    assert result.backup_path is None
+    assert result.domain == "joulina_tracking"
+    assert result.name == "Joulina-Tracking"
+    assert result.launch_path == "/tracking"
     assert (component / "manifest.json").is_file()
-    assert not list((tmp_path / "custom_components").glob(".joulina_tracking_install_*"))
+    assert not list((tmp_path / "custom_components").glob(".joulina_install_*"))

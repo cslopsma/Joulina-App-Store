@@ -11,12 +11,18 @@ import voluptuous as vol
 from awesomeversion import AwesomeVersion
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.panel_custom import async_register_panel
-from homeassistant.const import CONF_TOKEN
 from homeassistant.core import ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.service import async_register_admin_service
 
-from .const import CONF_REPOSITORY, DEFAULT_REPOSITORY, DOMAIN, TARGET_DOMAIN, VERSION
+from .const import (
+    CONF_REPOSITORIES,
+    CONF_REPOSITORY,
+    CONF_TOKEN,
+    DOMAIN,
+    OFFICIAL_APPS,
+    VERSION,
+)
 from .store import JoulinaAppStore, UpdateError, normalize_version
 
 if TYPE_CHECKING:
@@ -24,7 +30,6 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
 PANEL_PATH = "joulina-app-store"
-APP_ID = TARGET_DOMAIN
 DATA_RESTART_REQUIRED = f"{DOMAIN}_restart_required"
 
 
@@ -36,7 +41,12 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
                 "/joulina_app_store/app.js",
                 str(Path(__file__).parent / "www" / "app.js"),
                 False,
-            )
+            ),
+            StaticPathConfig(
+                "/joulina_app_store/brand",
+                str(Path(__file__).parent / "brand"),
+                True,
+            ),
         ]
     )
     await async_register_panel(
@@ -63,11 +73,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-def _installed_version_sync(hass: HomeAssistant) -> str:
-    """Read the installed Joulina version outside the event loop."""
-    manifest_path = Path(
-        hass.config.path("custom_components", TARGET_DOMAIN, "manifest.json")
-    )
+def _installed_version_sync(hass: HomeAssistant, domain: str | None) -> str:
+    """Read an installed Joulina app version outside the event loop."""
+    if not domain:
+        return "0.0.0"
+    manifest_path = Path(hass.config.path("custom_components", domain, "manifest.json"))
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
@@ -75,97 +85,217 @@ def _installed_version_sync(hass: HomeAssistant) -> str:
     return str(manifest.get("version") or "0.0.0")
 
 
-async def _installed_version(hass: HomeAssistant) -> str:
-    """Read the installed Joulina version in the executor."""
-    return await hass.async_add_executor_job(_installed_version_sync, hass)
+async def _installed_version(hass: HomeAssistant, domain: str | None) -> str:
+    """Read an installed app version in the executor."""
+    return await hass.async_add_executor_job(_installed_version_sync, hass, domain)
 
 
-def _store(hass: HomeAssistant, entry: ConfigEntry) -> JoulinaAppStore:
-    """Build a store client from the private config entry."""
-    return JoulinaAppStore(
-        hass,
-        entry.data.get(CONF_REPOSITORY, DEFAULT_REPOSITORY),
-        entry.data.get(CONF_TOKEN, ""),
-    )
+def _custom_repositories(entry: ConfigEntry) -> list[dict[str, Any]]:
+    """Return safe custom repository records, migrating legacy entry data."""
+    records = entry.data.get(CONF_REPOSITORIES, [])
+    if isinstance(records, list):
+        result = [dict(record) for record in records if isinstance(record, dict)]
+        if result:
+            return result
+    legacy = str(entry.data.get(CONF_REPOSITORY) or "").strip()
+    official_repositories = {str(app[CONF_REPOSITORY]) for app in OFFICIAL_APPS}
+    if legacy and legacy not in official_repositories:
+        return [{CONF_REPOSITORY: legacy}]
+    return []
+
+
+def _token_for(entry: ConfigEntry, connection: dict[str, Any]) -> str:
+    """Use a repository token override or the global Joulina Apps key."""
+    return str(connection.get(CONF_TOKEN) or entry.data.get(CONF_TOKEN) or "").strip()
+
+
+def _app_name(repository: str) -> str:
+    """Build a readable custom app name from a repository."""
+    return repository.rsplit("/", 1)[-1].replace("-", " ").replace("_", " ").title()
 
 
 def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Register one safe, admin-only App Store API."""
+    """Register the safe, admin-only Joulina catalog API."""
 
     async def _get_store(call: ServiceCall) -> dict[str, Any]:
-        installed = await _installed_version(hass)
-        repository = entry.data.get(CONF_REPOSITORY, DEFAULT_REPOSITORY)
-        token_configured = bool(entry.data.get(CONF_TOKEN))
+        custom = _custom_repositories(entry)
+        global_token_configured = bool(entry.data.get(CONF_TOKEN))
+        apps: list[dict[str, Any]] = []
+
+        for official in OFFICIAL_APPS:
+            connection = dict(official)
+            await _append_app(apps, connection, entry, official=True)
+        for connection in custom:
+            await _append_app(apps, connection, entry, official=False)
+
+        repositories = [
+            {
+                "repository": connection[CONF_REPOSITORY],
+                "token_configured": bool(connection.get(CONF_TOKEN)),
+                "uses_global_token": not bool(connection.get(CONF_TOKEN)),
+                "name": connection.get("name") or _app_name(connection[CONF_REPOSITORY]),
+            }
+            for connection in custom
+        ]
+        return {
+            "auth": {
+                "token_configured": global_token_configured,
+                "connected": global_token_configured,
+            },
+            "repositories": repositories,
+            "restart_required": bool(hass.data.get(DATA_RESTART_REQUIRED, False)),
+            "apps": apps,
+        }
+
+    async def _append_app(
+        apps: list[dict[str, Any]],
+        connection: dict[str, Any],
+        config_entry: ConfigEntry,
+        *,
+        official: bool,
+    ) -> None:
+        repository = str(connection.get(CONF_REPOSITORY) or "")
+        token = _token_for(config_entry, connection)
+        domain = str(connection.get("domain") or "") or None
+        installed = await _installed_version(hass, domain)
         latest = installed
         release_url = None
         error = None
-        if token_configured:
+        if token:
             try:
-                release = await _store(hass, entry).latest_release()
+                release = await JoulinaAppStore(hass, repository, token).latest_release()
                 latest = release.version
                 release_url = release.release_url
             except UpdateError as err:
                 error = str(err)
+        else:
+            error = "Voeg eerst een GitHub-toegangssleutel toe"
 
-        installed_version = AwesomeVersion(normalize_version(installed))
         latest_version = AwesomeVersion(normalize_version(latest))
-        update_available = latest_version > installed_version
-        return {
-            "connection": {
+        installed_version = AwesomeVersion(normalize_version(installed))
+        apps.append(
+            {
+                "id": connection.get("id") or repository,
+                "name": connection.get("name") or _app_name(repository),
+                "description": connection.get(
+                    "description",
+                    "App uit een private custom Joulina-repository.",
+                ),
                 "repository": repository,
-                "token_configured": token_configured,
-                "connected": token_configured and error is None,
+                "official": official,
+                "installed": installed != "0.0.0",
+                "installed_version": installed,
+                "latest_version": latest,
+                "update_available": latest_version > installed_version,
+                "release_url": release_url,
+                "launch_path": connection.get("launch_path"),
+                "token_configured": bool(token),
+                "connected": bool(token) and error is None,
                 "error": error,
-            },
-            "restart_required": bool(hass.data.get(DATA_RESTART_REQUIRED, False)),
-            "apps": [
-                {
-                    "id": APP_ID,
-                    "name": "Joulina-Tracking",
-                    "description": (
-                        "Private indoor tracking, BLE proxy management, Google Find My "
-                        "and floorplan calibration."
-                    ),
-                    "installed": installed != "0.0.0",
-                    "installed_version": installed,
-                    "latest_version": latest,
-                    "update_available": update_available,
-                    "release_url": release_url,
-                    "launch_path": "/joulina",
-                }
-            ],
-        }
+            }
+        )
+
+    async def _save_token(call: ServiceCall) -> dict[str, Any]:
+        data = dict(entry.data)
+        if call.data.get("clear_token"):
+            data.pop(CONF_TOKEN, None)
+        else:
+            token = call.data.get(CONF_TOKEN, "").strip()
+            if not token:
+                raise HomeAssistantError("Enter a GitHub access key")
+            data[CONF_TOKEN] = token
+        hass.config_entries.async_update_entry(entry, data=data)
+        return {"success": True, "token_configured": bool(data.get(CONF_TOKEN))}
 
     async def _save_connection(call: ServiceCall) -> dict[str, Any]:
         repository = call.data[CONF_REPOSITORY].strip().strip("/")
         if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) is None:
             raise HomeAssistantError("Use the owner/repository format")
+        repositories = _custom_repositories(entry)
+        existing = next(
+            (item for item in repositories if item.get(CONF_REPOSITORY) == repository),
+            None,
+        )
+        connection = dict(existing or {CONF_REPOSITORY: repository})
         token = call.data.get(CONF_TOKEN, "").strip()
-        data = {**entry.data, CONF_REPOSITORY: repository}
         if call.data.get("clear_token"):
-            data.pop(CONF_TOKEN, None)
+            connection.pop(CONF_TOKEN, None)
         elif token:
-            data[CONF_TOKEN] = token
-        elif not data.get(CONF_TOKEN):
-            raise HomeAssistantError("Enter a GitHub token")
-        hass.config_entries.async_update_entry(entry, title=repository, data=data)
-        return {"success": True, "token_configured": bool(data.get(CONF_TOKEN))}
+            connection[CONF_TOKEN] = token
+        if existing:
+            repositories = [
+                connection if item.get(CONF_REPOSITORY) == repository else item
+                for item in repositories
+            ]
+        else:
+            repositories.append(connection)
+        data = {**entry.data, CONF_REPOSITORIES: repositories}
+        hass.config_entries.async_update_entry(entry, data=data)
+        return {"success": True, "repository": repository}
+
+    async def _remove_connection(call: ServiceCall) -> dict[str, Any]:
+        repository = call.data[CONF_REPOSITORY].strip().strip("/")
+        repositories = [
+            item
+            for item in _custom_repositories(entry)
+            if item.get(CONF_REPOSITORY) != repository
+        ]
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_REPOSITORIES: repositories}
+        )
+        return {"success": True, "repository": repository}
 
     async def _install_app(call: ServiceCall) -> dict[str, Any]:
-        if not entry.data.get(CONF_TOKEN):
-            raise HomeAssistantError("Connect a private repository first")
+        repository = call.data[CONF_REPOSITORY].strip().strip("/")
+        connection = next(
+            (
+                dict(app)
+                for app in OFFICIAL_APPS
+                if app[CONF_REPOSITORY] == repository
+            ),
+            None,
+        )
+        if connection is None:
+            connection = next(
+                (
+                    item
+                    for item in _custom_repositories(entry)
+                    if item.get(CONF_REPOSITORY) == repository
+                ),
+                None,
+            )
+        if connection is None:
+            raise HomeAssistantError("Repository is not in the Joulina catalog")
+        token = _token_for(entry, connection)
+        if not token:
+            raise HomeAssistantError("Add the GitHub access key in Settings first")
+
         try:
-            client = _store(hass, entry)
-            release = await client.latest_release()
-            backup_path = await client.install(release)
+            release = await JoulinaAppStore(hass, repository, token).latest_release()
+            result = await JoulinaAppStore(hass, repository, token).install(release)
         except UpdateError as err:
             raise HomeAssistantError(str(err)) from err
 
+        repositories = _custom_repositories(entry)
+        for item in repositories:
+            if item.get(CONF_REPOSITORY) == repository:
+                item.update(
+                    {
+                        "id": result.domain,
+                        "name": result.name,
+                        "domain": result.domain,
+                        "launch_path": result.launch_path,
+                    }
+                )
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_REPOSITORIES: repositories}
+        )
         hass.data[DATA_RESTART_REQUIRED] = True
         return {
             "success": True,
-            "version": release.version,
-            "backup": str(backup_path) if backup_path else None,
+            "version": result.version,
+            "domain": result.domain,
+            "backup": str(result.backup_path) if result.backup_path else None,
             "restart_required": True,
         }
 
@@ -175,6 +305,19 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
             DOMAIN,
             "get_store",
             _get_store,
+            supports_response=SupportsResponse.ONLY,
+        )
+        async_register_admin_service(
+            hass,
+            DOMAIN,
+            "save_access_key",
+            _save_token,
+            schema=vol.Schema(
+                {
+                    vol.Optional(CONF_TOKEN, default=""): str,
+                    vol.Optional("clear_token", default=False): bool,
+                }
+            ),
             supports_response=SupportsResponse.ONLY,
         )
         async_register_admin_service(
@@ -194,7 +337,16 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
         async_register_admin_service(
             hass,
             DOMAIN,
+            "remove_connection",
+            _remove_connection,
+            schema=vol.Schema({vol.Required(CONF_REPOSITORY): str}),
+            supports_response=SupportsResponse.ONLY,
+        )
+        async_register_admin_service(
+            hass,
+            DOMAIN,
             "install_app",
             _install_app,
+            schema=vol.Schema({vol.Required(CONF_REPOSITORY): str}),
             supports_response=SupportsResponse.ONLY,
         )
