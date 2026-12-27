@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.3
+
+- Preserve the explicit error state after failed or timed-out browser startup.
+- Remove browser profiles, X11 runtime directories, and display sockets on stop.
+
 ## 1.7.2
 
 - Enforce a 90-second deadline for app-owned browser module startup.

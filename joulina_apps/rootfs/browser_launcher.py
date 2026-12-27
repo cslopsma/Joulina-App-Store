@@ -116,6 +116,7 @@ class BrowserRuntime:
             ):
                 return
             self._stop_sync()
+            self.module_key = key
             self.state = "starting"
             self.error = None
             self._cleanup_temporary_runtime(owner, module_id)
@@ -165,9 +166,9 @@ class BrowserRuntime:
             )
             await asyncio.sleep(1)
             if any(process.poll() is not None for process in self.processes):
+                self._stop_sync()
                 self.state = "error"
                 self.error = "browser process exited during startup"
-                self._stop_sync()
                 return
             self.module_key = key
             self.state = "running"
@@ -189,8 +190,18 @@ class BrowserRuntime:
             except subprocess.TimeoutExpired:
                 process.kill()
         self.processes.clear()
+        stopped_key = self.module_key
         self.module_key = None
         self.state = "idle"
+        if stopped_key:
+            owner, module_id = stopped_key.split(".", 1)
+            shutil.rmtree(
+                RUNTIME_ROOT / owner / module_id / "chrome-profile",
+                ignore_errors=True,
+            )
+        shutil.rmtree(Path("/tmp/runtime-root"), ignore_errors=True)
+        for socket in (Path("/tmp/.X11-unix/X99"), Path("/tmp/.X99-lock")):
+            socket.unlink(missing_ok=True)
 
     async def stop(self) -> None:
         async with self.start_lock:
@@ -267,13 +278,13 @@ def _record_start_error(task: asyncio.Task[None]) -> None:
     try:
         task.result()
     except TimeoutError:
+        runtime._stop_sync()
         runtime.state = "error"
         runtime.error = "Browser voorbereiden duurde langer dan 90 seconden"
-        runtime._stop_sync()
     except Exception as err:  # noqa: BLE001
+        runtime._stop_sync()
         runtime.state = "error"
         runtime.error = str(err)
-        runtime._stop_sync()
 
 
 async def browser_health(_request: web.Request) -> web.Response:
