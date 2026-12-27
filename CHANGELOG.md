@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.4
+
+- Start browser runtime processes sequentially and report the exact failing process.
+- Propagate browser startup success or failure to the app that opened the session.
+
 ## 1.7.3
 
 - Preserve the explicit error state after failed or timed-out browser startup.

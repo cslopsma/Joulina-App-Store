@@ -35,6 +35,8 @@ class BrowserRuntime:
 
     def __init__(self) -> None:
         self.processes: list[subprocess.Popen[bytes]] = []
+        self.process_labels: dict[subprocess.Popen[bytes], str] = {}
+        self.process_logs: dict[subprocess.Popen[bytes], Path] = {}
         self.module_key: str | None = None
         self.last_activity = 0.0
         self.state = "idle"
@@ -136,40 +138,51 @@ class BrowserRuntime:
             )
             Path(env["XDG_RUNTIME_DIR"]).mkdir(parents=True, exist_ok=True)
             commands = [
-                ["Xvfb", ":99", "-screen", "0", "1440x900x24", "-nolisten", "tcp"],
-                ["fluxbox"],
-                [
+                ("Xvfb", ["Xvfb", ":99", "-screen", "0", "1440x900x24", "-nolisten", "tcp"], 1.0),
+                ("fluxbox", ["fluxbox"], 0.5),
+                (
                     "x11vnc",
-                    "-display",
-                    ":99",
-                    "-forever",
-                    "-shared",
-                    "-rfbport",
-                    "5900",
-                    "-nopw",
-                    "-quiet",
-                ],
-                ["websockify", str(VNC_PORT), "localhost:5900"],
+                    [
+                        "x11vnc",
+                        "-display",
+                        ":99",
+                        "-forever",
+                        "-shared",
+                        "-rfbport",
+                        "5900",
+                        "-nopw",
+                        "-quiet",
+                    ],
+                    0.75,
+                ),
+                ("websockify", ["websockify", str(VNC_PORT), "localhost:5900"], 0.5),
+                (module_id, [str(python), str(entrypoint)], 2.0),
             ]
-            for command in commands:
-                self.processes.append(
-                    subprocess.Popen(
+            for label, command, delay in commands:
+                log_path = Path("/tmp") / f"joulina-{label}.log"
+                log_path.write_text("", encoding="utf-8")
+                with log_path.open("ab") as log_file:
+                    process = subprocess.Popen(
                         command,
+                        cwd=source,
                         env=env,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
+                        stdout=log_file,
+                        stderr=subprocess.STDOUT,
                     )
-                )
-            await asyncio.sleep(1)
-            self.processes.append(
-                subprocess.Popen([str(python), str(entrypoint)], cwd=source, env=env)
-            )
-            await asyncio.sleep(1)
-            if any(process.poll() is not None for process in self.processes):
-                self._stop_sync()
-                self.state = "error"
-                self.error = "browser process exited during startup"
-                return
+                self.processes.append(process)
+                self.process_labels[process] = label
+                self.process_logs[process] = log_path
+                await asyncio.sleep(delay)
+                if process.poll() is not None:
+                    output = log_path.read_text(encoding="utf-8", errors="replace")[-800:].strip()
+                    detail = f" ({output})" if output else ""
+                    self._stop_sync()
+                    self.state = "error"
+                    self.error = (
+                        f"{label} exited during startup with code "
+                        f"{process.returncode}{detail}"
+                    )
+                    return
             self.module_key = key
             self.state = "running"
 
@@ -190,6 +203,10 @@ class BrowserRuntime:
             except subprocess.TimeoutExpired:
                 process.kill()
         self.processes.clear()
+        self.process_labels.clear()
+        for log_path in self.process_logs.values():
+            log_path.unlink(missing_ok=True)
+        self.process_logs.clear()
         stopped_key = self.module_key
         self.module_key = None
         self.state = "idle"
@@ -259,10 +276,16 @@ async function poll() {{
     const data = await response.json();
     status.textContent = data.message || data.state;
     if (data.state === 'running') {{
+      window.opener?.postMessage({{
+        type: 'joulina-google-auth-status', state: 'running'
+      }}, location.origin);
       location.replace('vnc.html?autoconnect=true&resize=scale&reconnect=true&path=websockify');
     }}
     if (data.state === 'error') {{
       clearInterval(timer);
+      window.opener?.postMessage({{
+        type: 'joulina-google-auth-status', state: 'error', message: data.message
+      }}, location.origin);
       document.body.innerHTML = '<h1>Google Auth kon niet starten</h1><p>' +
         (data.message || 'Onbekende fout') +
         '</p><p>Sluit dit tabblad en controleer het Joulina Apps-logboek.</p>';
