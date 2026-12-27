@@ -88,6 +88,25 @@ class JoulinaAppStore extends HTMLElement {
       .replaceAll('"', "&quot;");
   }
 
+  formatBytes(value) {
+    const bytes = Number(value || 0);
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  appProgress(app) {
+    return this._activeProgress?.[app.repository] || this.state.install_progress?.[app.repository] || null;
+  }
+
+  renderProgress(app) {
+    const progress = this.appProgress(app);
+    if (!progress) return "";
+    const percent = Math.max(0, Math.min(100, Number(progress.percent || 0)));
+    const size = progress.total ? `${this.formatBytes(progress.downloaded)} / ${this.formatBytes(progress.total)}` : this.formatBytes(progress.downloaded);
+    return `<div class="install-progress ${progress.error ? "failed" : ""}"><div class="progress-copy"><span>${this.escape(progress.label || "Bezig met installeren")}</span><strong>${progress.error ? "Mislukt" : `${percent}% · ${size}`}</strong></div><div class="progress-track"><i style="width:${percent}%"></i></div>${progress.error ? `<small>${this.escape(progress.error)}</small>` : ""}</div>`;
+  }
+
   status(app) {
     if (!app.installed) return { label: "Niet geïnstalleerd", className: "muted" };
     if (this.state.restart_required || app.runtime_loaded === false) return { label: "Herstart vereist", className: "ready" };
@@ -132,6 +151,7 @@ class JoulinaAppStore extends HTMLElement {
             ${app.dependency_order?.length > 1 ? `<div class="contract-note"><ha-icon icon="mdi:sort-ascending"></ha-icon><span>Installatievolgorde: ${app.dependency_order.map((item) => this.escape(item)).join(" → ")}</span></div>` : ""}
             ${app.modules?.length ? `<div class="module-stack">${app.modules.map((module) => `<span class="module-state ${module.state === "running" ? "running" : module.state === "pending" || module.state === "restart_required" ? "pending" : "failed"}"><ha-icon icon="${module.state === "running" ? "mdi:cube-outline" : module.state === "pending" || module.state === "restart_required" ? "mdi:clock-outline" : "mdi:alert-circle-outline"}"></ha-icon>${this.escape(module.id)} v${this.escape(module.version || "?")} · ${module.state === "running" ? "Core actief" : module.state === "pending" ? "Core start" : module.state === "restart_required" ? "Herstart vereist" : this.escape(module.error || "module fout")}</span>`).join("")}</div>` : ""}
             ${app.dependency_error ? `<div class="contract-note error"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>${this.escape(app.dependency_error)}</span></div>` : ""}
+            ${this.renderProgress(app)}
             <div class="metadata">
               <span>Geïnstalleerd <strong>${this.escape(app.installed ? app.installed_version : "—")}</strong></span>
               <span>Nieuwste <strong>${this.escape(app.latest_version || "—")}</strong></span>
@@ -337,6 +357,13 @@ class JoulinaAppStore extends HTMLElement {
         .title-line { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
         .title-line h2 { font-size:21px; margin:0; }
         .app-row p { color:var(--secondary-text-color); margin:7px 0 15px; line-height:1.5; max-width:620px; }
+        .install-progress { width:min(560px,100%); margin:0 0 14px; }
+        .progress-copy { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:6px; color:var(--secondary-text-color); font-size:12px; }
+        .progress-copy strong { color:var(--primary-text-color); font-variant-numeric:tabular-nums; }
+        .progress-track { height:6px; overflow:hidden; background:color-mix(in srgb,var(--secondary-text-color) 16%,transparent); border-radius:3px; }
+        .progress-track i { display:block; height:100%; background:#087f8c; border-radius:3px; transition:width .18s ease; }
+        .install-progress.failed .progress-track i { background:var(--error-color,#c83d3d); }
+        .install-progress small { display:block; color:var(--error-color,#c83d3d); margin-top:6px; }
         .metadata { display:flex; gap:18px; flex-wrap:wrap; color:var(--secondary-text-color); font-size:12px; }
         .metadata strong { color:var(--primary-text-color); margin-left:3px; }
         .metadata a { color:#087f8c; display:inline-flex; gap:4px; align-items:center; text-decoration:none; }
@@ -628,17 +655,43 @@ class JoulinaAppStore extends HTMLElement {
       return;
     }
     if (name === "install") {
+      const repository = button.dataset.repository;
       this.state.busy = true;
+      this._activeProgress ||= {};
+      this._activeProgress[repository] = {
+        phase: "starting",
+        label: "Installatie voorbereiden",
+        percent: 1,
+        downloaded: 0,
+        total: 0,
+        running: true,
+      };
       this.render();
+      this._progressPoller = window.setInterval(async () => {
+        try {
+          const response = await this.call("get_install_progress", { repository });
+          const progress = response?.progress || {};
+          if (Object.keys(progress).length) {
+            this._activeProgress[repository] = progress;
+            this.render();
+          }
+          if (progress.phase === "complete" || progress.phase === "error") {
+            window.clearInterval(this._progressPoller);
+            this._progressPoller = null;
+          }
+        } catch (_error) {}
+      }, 400);
       try {
-        const app = (this.state.apps || []).find((item) => item.repository === button.dataset.repository);
+        const app = (this.state.apps || []).find((item) => item.repository === repository);
         if (app) await this.ensureAppDependencies(app);
-        const result = await this.call("install_app", { repository: button.dataset.repository });
+        const result = await this.call("install_app", { repository });
         this.state.restart_required = result.restart_required;
         this._error = "";
       } catch (error) {
         this._error = error?.message || String(error);
       } finally {
+        if (this._progressPoller) window.clearInterval(this._progressPoller);
+        this._progressPoller = null;
         this.state.busy = false;
         await this.load({ quiet: true });
       }

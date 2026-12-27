@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.7.1
+
+- Return the browser loading page immediately and poll health instead of blocking the click.
+- Clean temporary browser profiles, X11 sockets, installer progress, and failed install buffers.
+- Keep Core and Store responsive while app-owned browser modules prepare dependencies.
+- Show live percentage, downloaded/total bytes, phase, and errors while installing or updating apps.
+- Stream app downloads in chunks instead of buffering the whole payload before reporting progress.
+
 ## 1.7.0
 
 - Generalize the browser runtime for app-owned on-demand modules.

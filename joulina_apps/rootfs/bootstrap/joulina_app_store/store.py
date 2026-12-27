@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import shutil
+import time
 import zipfile
 from dataclasses import dataclass
 from io import BytesIO
@@ -22,7 +23,22 @@ GITHUB_API = "https://api.github.com"
 UPDATE_CHECKSUM = "SHA256SUMS"
 MAX_RELEASE_BYTES = 20 * 1024 * 1024
 MAX_CHECKSUM_BYTES = 64 * 1024
+DOWNLOAD_CHUNK_BYTES = 64 * 1024
 DOMAIN_PREFIX = "joulina_"
+
+
+def _progress(hass, repository: str) -> dict[str, Any]:
+    """Return the mutable per-repository install progress record."""
+    store = hass.data.setdefault("joulina_app_store_install_progress", {})
+    return store.setdefault(repository, {})
+
+
+def _set_progress(hass, repository: str, **values: Any) -> None:
+    """Update install progress atomically enough for the event-loop polling service."""
+    record = _progress(hass, repository)
+    record.update(values)
+    record["repository"] = repository
+    record["updated_at"] = time.time()
 
 
 class UpdateError(Exception):
@@ -161,17 +177,73 @@ class JoulinaAppStore:
             return parse_release(await response.json(), self.repository)
 
     async def install(self, release: ReleaseInfo) -> InstallResult:
-        """Download and install a validated release."""
+        """Download, validate, and install a release while reporting progress."""
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+        _set_progress(
+            self.hass,
+            self.repository,
+            phase="download_metadata",
+            label="Release voorbereiden",
+            percent=2,
+            downloaded=0,
+            total=0,
+            running=True,
+            error=None,
+        )
         session = async_get_clientsession(self.hass)
         asset_headers = {**self.headers, "Accept": "application/octet-stream"}
-        async with session.get(release.zip_url, headers=asset_headers) as response:
-            if response.status != 200:
-                raise UpdateError(f"ZIP download failed with HTTP {response.status}")
-            if int(response.headers.get("Content-Length", 0)) > MAX_RELEASE_BYTES:
-                raise UpdateError("Release ZIP exceeds the 20 MiB limit")
-            payload = await response.read()
+        try:
+            async with session.get(release.zip_url, headers=asset_headers) as response:
+                if response.status != 200:
+                    raise UpdateError(f"ZIP download failed with HTTP {response.status}")
+                total = int(response.headers.get("Content-Length", 0))
+                if total > MAX_RELEASE_BYTES:
+                    raise UpdateError("Release ZIP exceeds the 20 MiB limit")
+                _set_progress(
+                    self.hass,
+                    self.repository,
+                    phase="downloading",
+                    label="App downloaden",
+                    percent=3,
+                    downloaded=0,
+                    total=total,
+                )
+                payload = bytearray()
+                async for chunk in response.content.iter_chunked(DOWNLOAD_CHUNK_BYTES):
+                    payload.extend(chunk)
+                    if len(payload) > MAX_RELEASE_BYTES:
+                        raise UpdateError("Release ZIP exceeds the 20 MiB limit")
+                    percent = 3 + int((len(payload) / max(total, len(payload), 1)) * 67)
+                    _set_progress(
+                        self.hass,
+                        self.repository,
+                        phase="downloading",
+                        label="App downloaden",
+                        percent=percent,
+                        downloaded=len(payload),
+                        total=total,
+                    )
+                payload = bytes(payload)
+        except Exception as err:
+            _set_progress(
+                self.hass,
+                self.repository,
+                phase="error",
+                label="Download mislukt",
+                running=False,
+                error=str(err),
+            )
+            raise
+        _set_progress(
+            self.hass,
+            self.repository,
+            phase="verifying",
+            label="Download verifiëren",
+            percent=72,
+            downloaded=len(payload),
+            total=len(payload),
+        )
         async with session.get(release.checksum_url, headers=asset_headers) as response:
             if response.status != 200:
                 raise UpdateError(f"Checksum download failed with HTTP {response.status}")
@@ -182,10 +254,50 @@ class JoulinaAppStore:
         if len(payload) > MAX_RELEASE_BYTES or len(checksums.encode()) > MAX_CHECKSUM_BYTES:
             raise UpdateError("Release assets exceed safe size limits")
 
-        archive = verify_archive(payload, checksums, release.asset_name)
-        return await self.hass.async_add_executor_job(
-            self._install_archive, archive, release.version
+        try:
+            archive = verify_archive(payload, checksums, release.asset_name)
+        except Exception as err:
+            _set_progress(
+                self.hass,
+                self.repository,
+                phase="error",
+                label="Downloadverificatie mislukt",
+                running=False,
+                error=str(err),
+            )
+            raise
+        _set_progress(
+            self.hass,
+            self.repository,
+            phase="installing",
+            label="App installeren",
+            percent=82,
         )
+        try:
+            result = await self.hass.async_add_executor_job(
+                self._install_archive, archive, release.version
+            )
+        except Exception as err:
+            _set_progress(
+                self.hass,
+                self.repository,
+                phase="error",
+                label="Installatie mislukt",
+                running=False,
+                error=str(err),
+            )
+            raise
+        _set_progress(
+            self.hass,
+            self.repository,
+            phase="complete",
+            label="Installatie gereed",
+            percent=100,
+            running=False,
+            error=None,
+        )
+        return result
+
 
     def _install_archive(self, archive: zipfile.ZipFile, version: str) -> InstallResult:
         """Install a validated Joulina archive and return its manifest metadata."""
@@ -265,3 +377,9 @@ class JoulinaAppStore:
             )
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
+
+
+def clear_install_progress(hass, repository: str) -> None:
+    """Remove completed or failed temporary progress state."""
+    progress = hass.data.get("joulina_app_store_install_progress", {})
+    progress.pop(repository, None)

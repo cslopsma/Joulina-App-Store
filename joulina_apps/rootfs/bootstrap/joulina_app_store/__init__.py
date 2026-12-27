@@ -43,7 +43,7 @@ from .contracts import (
     contracts_from_catalog,
     resolve_dependencies,
 )
-from .store import JoulinaAppStore, UpdateError, normalize_version
+from .store import JoulinaAppStore, UpdateError, clear_install_progress, normalize_version
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -482,6 +482,14 @@ def _register_services(hass: HomeAssistant) -> None:
             raise HomeAssistantError("Unable to initialize Joulina Apps")
         return entry
 
+    async def _get_install_progress(call: ServiceCall) -> dict[str, Any]:
+        repository = str(call.data[CONF_REPOSITORY] or "").strip()
+        progress = hass.data.get("joulina_app_store_install_progress", {})
+        result = dict(progress.get(repository) or {})
+        if result.get("phase") in ("complete", "error") and not result.get("running"):
+            clear_install_progress(hass, repository)
+        return {"progress": result}
+
     async def _get_store(call: ServiceCall) -> dict[str, Any]:
         entry = _store_entry(hass)
         custom = _custom_repositories(entry)
@@ -624,6 +632,9 @@ def _register_services(hass: HomeAssistant) -> None:
             "capabilities": capability_registry,
             "capability_grants": sorted(grants),
             "core_modules": core_modules,
+            "install_progress": dict(
+                hass.data.get("joulina_app_store_install_progress", {})
+            ),
             "restart_required": bool(
                 runtime_restart_required or hass.data.get(DATA_RESTART_REQUIRED, False)
             ),
@@ -952,6 +963,7 @@ def _register_services(hass: HomeAssistant) -> None:
             raise HomeAssistantError(
                 f"Add the GitHub access key for {repository} in Joulina Apps first"
             )
+        clear_install_progress(hass, repository)
         try:
             store = JoulinaAppStore(hass, repository, token)
             release = await store.latest_release()
@@ -1109,6 +1121,14 @@ def _register_services(hass: HomeAssistant) -> None:
                     vol.Required("module"): str,
                 }
             ),
+            supports_response=SupportsResponse.ONLY,
+        )
+        async_register_admin_service(
+            hass,
+            DOMAIN,
+            "get_install_progress",
+            _get_install_progress,
+            schema=vol.Schema({vol.Required(CONF_REPOSITORY): str}),
             supports_response=SupportsResponse.ONLY,
         )
         async_register_admin_service(

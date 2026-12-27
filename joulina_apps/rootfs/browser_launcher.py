@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 import venv
@@ -35,6 +36,9 @@ class BrowserRuntime:
         self.processes: list[subprocess.Popen[bytes]] = []
         self.module_key: str | None = None
         self.last_activity = 0.0
+        self.state = "idle"
+        self.error: str | None = None
+        self.start_task: asyncio.Task[None] | None = None
         self.idle_task: asyncio.Task[None] | None = None
         self.start_lock = asyncio.Lock()
 
@@ -111,7 +115,12 @@ class BrowserRuntime:
             ):
                 return
             self._stop_sync()
-            source, python, entrypoint = self._prepare(owner, module_id)
+            self.state = "starting"
+            self.error = None
+            self._cleanup_temporary_runtime(owner, module_id)
+            source, python, entrypoint = await asyncio.to_thread(
+                self._prepare, owner, module_id
+            )
             env = os.environ.copy()
             env.update(
                 {
@@ -152,7 +161,21 @@ class BrowserRuntime:
             self.processes.append(
                 subprocess.Popen([str(python), str(entrypoint)], cwd=source, env=env)
             )
+            await asyncio.sleep(1)
+            if any(process.poll() is not None for process in self.processes):
+                self.state = "error"
+                self.error = "browser process exited during startup"
+                self._stop_sync()
+                return
             self.module_key = key
+            self.state = "running"
+
+    def _cleanup_temporary_runtime(self, owner: str, module_id: str) -> None:
+        runtime = RUNTIME_ROOT / owner / module_id
+        for path in (runtime / "chrome-profile", runtime / "pip-cache", Path("/tmp/runtime-root")):
+            shutil.rmtree(path, ignore_errors=True)
+        profile = runtime / "chrome-profile"
+        profile.mkdir(parents=True, exist_ok=True)
 
     def _stop_sync(self) -> None:
         for process in reversed(self.processes):
@@ -165,10 +188,21 @@ class BrowserRuntime:
                 process.kill()
         self.processes.clear()
         self.module_key = None
+        self.state = "idle"
 
     async def stop(self) -> None:
         async with self.start_lock:
+            stopped_key = self.module_key
             self._stop_sync()
+            if stopped_key:
+                owner, module_id = stopped_key.split(".", 1)
+                shutil.rmtree(
+                    RUNTIME_ROOT / owner / module_id / "chrome-profile",
+                    ignore_errors=True,
+                )
+            shutil.rmtree(Path("/tmp/runtime-root"), ignore_errors=True)
+            for socket in (Path("/tmp/.X11-unix/X99"), Path("/tmp/.X99-lock")):
+                socket.unlink(missing_ok=True)
 
     async def idle_loop(self) -> None:
         while True:
@@ -190,11 +224,51 @@ def request_module(request: web.Request) -> tuple[str, str]:
 
 async def start_browser(request: web.Request) -> web.StreamResponse:
     owner, module_id = request_module(request)
-    await runtime.ensure_started(owner, module_id)
-    return web.Response(
-        status=200,
-        content_type="text/html",
-        text=(NOVNC_ROOT / "index.html").read_text(encoding="utf-8"),
+    if not runtime.start_task or runtime.start_task.done():
+        runtime.start_task = asyncio.create_task(
+            runtime.ensure_started(owner, module_id)
+        )
+        runtime.start_task.add_done_callback(_record_start_error)
+    html = f"""<!doctype html><meta charset='utf-8'>
+<title>Joulina Google Auth</title>
+<style>
+body{{font:16px sans-serif;background:#111315;color:#eee;padding:48px}}
+code{{color:#7ed6df}}
+</style>
+<h1>Browser wordt gestart</h1><p id='status'>Klaarzetten van {owner}.{module_id}…</p>
+<script>
+const status = document.querySelector('#status');
+async function poll() {{
+  try {{
+    const response = await fetch('health?owner={owner}&module={module_id}');
+    const data = await response.json();
+    status.textContent = data.message || data.state;
+    if (data.state === 'running') {{
+      location.replace('vnc.html?autoconnect=true&resize=scale&reconnect=true&path=websockify');
+    }}
+    else if (data.state === 'error') clearInterval(timer);
+  }} catch (error) {{ status.textContent = 'Wachten op Core…'; }}
+}}
+const timer = setInterval(poll, 800); poll();
+</script>"""
+    return web.Response(status=200, content_type="text/html", text=html)
+
+
+def _record_start_error(task: asyncio.Task[None]) -> None:
+    try:
+        task.result()
+    except Exception as err:  # noqa: BLE001
+        runtime.state = "error"
+        runtime.error = str(err)
+
+
+async def browser_health(_request: web.Request) -> web.Response:
+    return web.json_response(
+        {
+            "state": runtime.state,
+            "module": runtime.module_key,
+            "message": runtime.error,
+        }
     )
 
 
@@ -264,6 +338,7 @@ async def cleanup(_app: web.Application) -> None:
 def main() -> None:
     app = web.Application()
     app.router.add_get("/", start_browser)
+    app.router.add_get("/health", browser_health)
     app.router.add_get("/websockify", proxy_websocket)
     app.router.add_get("/{path:.*}", serve_novnc)
     app.on_startup.append(startup)
