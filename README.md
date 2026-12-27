@@ -1,6 +1,6 @@
 # Joulina Apps
 
-Public HACS interface for installing Joulina products from private repositories. The internal service layer and repository remain named Joulina App Store.
+Public bootstrap Store for installing Joulina products from private repositories. This is the only public Joulina repository; Joulina-Tracking and helper repositories remain private.
 
 This repository contains no tracker logic, Google authentication code, account keys, release assets, or private repository token. It provides one Home Assistant admin panel for catalog, private access, verification, installation, updates, and restart status.
 
@@ -13,13 +13,13 @@ This repository contains no tracker logic, Google authentication code, account k
 
 ## Install
 
-1. In HACS, add `https://github.com/cslopsma/Joulina-App-Store` as a custom integration repository.
-2. Download **Joulina Apps** and restart Home Assistant.
-3. Add the integration and enter a GitHub fine-grained access key with read-only **Contents** access to the private Joulina apps.
-4. Open **Joulina Apps** in the Home Assistant sidebar.
-5. Install or update an official app from **Apps**.
-6. Add optional private apps under **Toegang → Custom private repositories**. A custom repository can reuse the global key or provide its own key.
-7. Use the restart action shown after installation.
+1. Download `joulina-apps.zip` from the latest Joulina App Store release.
+2. Extract it into `/config/custom_components` so `joulina_app_store/manifest.json` exists.
+3. Restart Home Assistant.
+4. Open **Instellingen → Apps**, add **Joulina Apps**, and enter the GitHub read-only **Contents** access key.
+5. **Joulina Apps** appears in the Home Assistant sidebar and becomes the only visible Joulina store.
+6. Install or update official apps there. Required helpers are installed and started automatically.
+7. Add optional private apps under **Toegang → Custom private repositories**.
 
 ## Access keys and sharing
 
@@ -39,4 +39,4 @@ This repository contains no tracker logic, Google authentication code, account k
 
 ## Separate responsibilities
 
-HACS maintains this public App Store. The Store reads official and custom private Joulina repositories independently, so an import or dependency failure in one app cannot disable recovery or installation. It supports clean first installs after the target component was removed and removes stale failed-install work directories automatically. Python/dependency changes still require the Home Assistant restart offered by the panel. The HACS icon is bundled at `custom_components/joulina_app_store/brand/icon.png`.
+The public App Store is maintained independently from private Joulina repositories. It reads official and custom private apps, supports clean first installs, and removes stale failed-install work directories automatically. Python/dependency changes still require the Home Assistant restart offered by the panel. The Store icon is bundled at `custom_components/joulina_app_store/brand/icon.png`.

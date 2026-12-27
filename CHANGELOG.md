@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.2
+
+- Replace external distribution metadata with the direct Home Assistant Apps bootstrap.
+- Add a direct `joulina-apps.zip` bootstrap release for Home Assistant Apps.
+- Keep Joulina App Store as the only public repository; app and helper repositories remain private.
+
 ## 1.4.1
 
 - Hide helper add-ons from the catalog and manage them as dependencies of their Joulina app.
@@ -25,7 +31,7 @@
 - Add a global GitHub access key with optional per-repository key overrides.
 - Discover the installed app domain and launch path from its validated manifest.
 - Add multiple custom repository management actions without duplicate App Store entries.
-- Bundle the J logo as the official HACS brand icon.
+- Bundle the J logo as the official Joulina Apps brand icon.
 
 ## 1.1.0
 

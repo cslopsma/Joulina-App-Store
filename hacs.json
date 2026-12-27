@@ -1,7 +1,0 @@
-{
-  "name": "Joulina Apps",
-  "homeassistant": "2025.3",
-  "hacs": "1.6.0",
-  "render_readme": true,
-  "hide_default_branch": true
-}

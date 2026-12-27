@@ -1,4 +1,4 @@
-"""Public HACS App Store for private Joulina products."""
+"""Public bootstrap Store for private Joulina products."""
 
 from __future__ import annotations
 
