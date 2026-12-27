@@ -11,10 +11,26 @@ from pathlib import Path
 
 import pytest
 
-STORE_PATH = (
-    Path(__file__).parents[1] / "custom_components" / "joulina_app_store" / "store.py"
+COMPONENT_PATH = Path(__file__).parents[1] / "custom_components" / "joulina_app_store"
+PACKAGE_NAME = "joulina_app_store_under_test"
+PACKAGE_SPEC = importlib.util.spec_from_file_location(
+    PACKAGE_NAME, COMPONENT_PATH / "__init__.py", submodule_search_locations=[]
 )
-STORE_SPEC = importlib.util.spec_from_file_location("joulina_store_under_test", STORE_PATH)
+assert PACKAGE_SPEC and PACKAGE_SPEC.loader
+PACKAGE_MODULE = importlib.util.module_from_spec(PACKAGE_SPEC)
+sys.modules[PACKAGE_NAME] = PACKAGE_MODULE
+
+CONTRACTS_SPEC = importlib.util.spec_from_file_location(
+    f"{PACKAGE_NAME}.contracts", COMPONENT_PATH / "contracts.py"
+)
+assert CONTRACTS_SPEC and CONTRACTS_SPEC.loader
+CONTRACTS_MODULE = importlib.util.module_from_spec(CONTRACTS_SPEC)
+sys.modules[CONTRACTS_SPEC.name] = CONTRACTS_MODULE
+CONTRACTS_SPEC.loader.exec_module(CONTRACTS_MODULE)
+
+STORE_SPEC = importlib.util.spec_from_file_location(
+    f"{PACKAGE_NAME}.store", COMPONENT_PATH / "store.py"
+)
 assert STORE_SPEC and STORE_SPEC.loader
 STORE_MODULE = importlib.util.module_from_spec(STORE_SPEC)
 sys.modules[STORE_SPEC.name] = STORE_MODULE
@@ -118,13 +134,36 @@ def test_verify_archive_rejects_unsafe_paths() -> None:
         verify_archive(payload, f"{digest}  custom-joulina-app.zip", "custom-joulina-app.zip")
 
 
+def test_install_archive_rejects_invalid_joulina_contract(tmp_path) -> None:
+    """Malformed capability metadata cannot enter the installed contract registry."""
+    payload = archive_bytes(
+        {
+            "manifest.json": (
+                b'{"domain":"joulina_test","name":"Test","version":"1.0.0",'
+                b'"joulina":{"provides":[{}]}}'
+            ),
+            "__init__.py": b"",
+        }
+    )
+    asset_name = "joulina-test.zip"
+    checksum = f"{hashlib.sha256(payload).hexdigest()}  {asset_name}"
+    store = JoulinaAppStore(FakeHass(tmp_path), REPOSITORY, "token")
+
+    with pytest.raises(UpdateError, match="Invalid Joulina contract"):
+        store._install_archive(
+            verify_archive(payload, checksum, asset_name), "1.0.0"
+        )
+
+
 def test_install_archive_creates_deleted_component_without_backup(tmp_path) -> None:
     """A first install succeeds when the target component directory is absent."""
     payload = archive_bytes(
         {
             "manifest.json": (
                 b'{"domain":"joulina_tracking","name":"Joulina-Tracking",'
-                b'"version":"0.3.16"}'
+                b'"version":"0.3.16","joulina":{"provides":['
+                b'{"capability":"presence","version":"1.0.0",'
+                b'"permissions":["presence.read"]}]}}'
             ),
             "__init__.py": b"DOMAIN = 'joulina_tracking'",
         }
@@ -141,5 +180,6 @@ def test_install_archive_creates_deleted_component_without_backup(tmp_path) -> N
     assert result.domain == "joulina_tracking"
     assert result.name == "Joulina-Tracking"
     assert result.launch_path == "/tracking"
+    assert result.contract["provides"][0]["capability"] == "presence"
     assert (component / "manifest.json").is_file()
     assert not list((tmp_path / "custom_components").glob(".joulina_install_*"))

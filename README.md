@@ -7,7 +7,9 @@ This repository contains no tracker logic, Google authentication code, account k
 ## Interface
 
 - **Apps** separates official Joulina apps from custom private repositories and provides one open/install/update action per app.
-- **Toegang** stores one global masked GitHub access key, shows its expiry date and remaining days, and manages optional custom private repositories.
+- Apps declare versioned `joulina` contracts with capabilities, services, events, hard/optional requirements, and privacy permissions.
+- The Store resolves providers, detects conflicts and cycles, installs dependencies first, and supports rollback to a verified backup.
+- **Toegang** stores one global masked GitHub access key, shows its expiry date and remaining days, manages custom repositories, and authorizes scoped app-to-app data access.
 - The Store only returns safe metadata to the browser. Token contents and private app keys stay in Home Assistant.
 - The old separate Joulina update entity is replaced by the App Store panel.
 
@@ -40,6 +42,10 @@ For systems without the Home Assistant Apps/Supervisor runtime, `joulina-apps.zi
 - Asset URLs must belong to the configured `owner/repository` on `api.github.com`.
 - ZIP paths are checked before extraction and the installed component is backed up before replacement.
 - The downloaded manifest must identify a `joulina_` app domain and match the release tag.
+
+## Inter-app communication
+
+See [CONTRACTS.md](CONTRACTS.md) for the full capability, dependency, privacy, health, and rollback protocol. Apps communicate only through versioned Home Assistant services/events and do not import another app's internal Python code.
 
 ## Separate responsibilities
 

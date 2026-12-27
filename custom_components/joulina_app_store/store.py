@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
+from .contracts import ContractError, contract_from_manifest
+
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
@@ -48,6 +50,7 @@ class InstallResult:
     name: str
     version: str
     launch_path: str
+    contract: dict[str, Any] | None = None
 
 
 def normalize_version(value: str) -> str:
@@ -201,6 +204,10 @@ class JoulinaAppStore:
             archive.extractall(work_dir)
             manifest_path = work_dir / "manifest.json"
             manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+            try:
+                contract = contract_from_manifest(manifest)
+            except ContractError as err:
+                raise UpdateError(f"Invalid Joulina contract: {err}") from err
             domain = str(manifest.get("domain") or "")
             if not domain.startswith(DOMAIN_PREFIX) or not domain.replace("_", "").isalnum():
                 raise UpdateError("Downloaded manifest is not a Joulina app domain")
@@ -241,6 +248,7 @@ class JoulinaAppStore:
                 name=str(manifest.get("name") or domain),
                 version=version,
                 launch_path=launch_path,
+                contract=dict(manifest["joulina"]) if contract else None,
             )
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)

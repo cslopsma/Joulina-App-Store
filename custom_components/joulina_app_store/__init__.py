@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -19,6 +20,7 @@ from homeassistant.helpers.service import async_register_admin_service
 
 from .const import (
     ACCESS_REQUEST_URL,
+    CONF_CAPABILITY_GRANTS,
     CONF_REPOSITORIES,
     CONF_REPOSITORY,
     CONF_TOKEN,
@@ -28,6 +30,13 @@ from .const import (
     OFFICIAL_APPS,
     TOKEN_CREATE_URL,
     VERSION,
+)
+from .contracts import (
+    ContractError,
+    Resolution,
+    contract_as_dict,
+    contracts_from_catalog,
+    resolve_dependencies,
 )
 from .store import JoulinaAppStore, UpdateError, normalize_version
 
@@ -103,6 +112,80 @@ def _installed_version_sync(hass: HomeAssistant, domain: str | None) -> str:
 async def _installed_version(hass: HomeAssistant, domain: str | None) -> str:
     """Read an installed app version in the executor."""
     return await hass.async_add_executor_job(_installed_version_sync, hass, domain)
+
+
+def _installed_contract_sync(
+    hass: HomeAssistant, domain: str | None
+) -> dict[str, Any] | None:
+    """Read the installed app's optional Joulina communication contract."""
+    if not domain:
+        return None
+    manifest_path = Path(hass.config.path("custom_components", domain, "manifest.json"))
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    contract = manifest.get("joulina")
+    return dict(contract) if isinstance(contract, dict) and contract else None
+
+
+def _contracts_match(installed: dict[str, Any] | None, expected: dict[str, Any]) -> bool:
+    """Compare contracts by JSON semantics, ignoring tuple/list container differences."""
+    if not installed and not expected:
+        return True
+    try:
+        return json.loads(json.dumps(installed or {})) == json.loads(json.dumps(expected))
+    except (TypeError, ValueError):
+        return False
+
+
+def _available_backups_sync(hass: HomeAssistant, domain: str | None) -> list[str]:
+    """List validated backup versions for one installed Joulina app."""
+    if not domain or re.fullmatch(r"joulina_[a-z0-9_]+", domain) is None:
+        return []
+    root = Path(hass.config.path("backups", domain))
+    if not root.is_dir():
+        return []
+    return sorted(
+        path.name
+        for path in root.iterdir()
+        if path.is_dir()
+        and not path.name.startswith("rollback-")
+        and (path / "manifest.json").is_file()
+    )
+
+
+def _rollback_sync(hass: HomeAssistant, domain: str) -> str:
+    """Restore the newest compatible backup and retain the current app as safety backup."""
+    if re.fullmatch(r"joulina_[a-z0-9_]+", domain) is None:
+        raise HomeAssistantError("Invalid Joulina app domain")
+    backups = _available_backups_sync(hass, domain)
+    if not backups:
+        raise HomeAssistantError(f"No rollback backup exists for {domain}")
+    backup = Path(hass.config.path("backups", domain, backups[-1]))
+    manifest = json.loads((backup / "manifest.json").read_text(encoding="utf-8-sig"))
+    if manifest.get("domain") != domain:
+        raise HomeAssistantError("Rollback manifest does not match the app")
+
+    component = Path(hass.config.path("custom_components", domain))
+    safety = Path(hass.config.path("backups", domain, f"rollback-{backups[-1]}"))
+    shutil.rmtree(safety, ignore_errors=True)
+    if component.exists():
+        shutil.copytree(component, safety)
+    try:
+        shutil.rmtree(component, ignore_errors=True)
+        shutil.copytree(backup, component)
+    except Exception as err:
+        shutil.rmtree(component, ignore_errors=True)
+        if safety.exists():
+            shutil.copytree(safety, component)
+        raise HomeAssistantError("Rollback failed; current component restored") from err
+    return str(manifest.get("version") or backups[-1])
+
+
+def _catalog_connections(entry: ConfigEntry | None) -> list[dict[str, Any]]:
+    """Return official and custom Joulina app definitions."""
+    return [*(dict(app) for app in OFFICIAL_APPS), *_custom_repositories(entry)]
 
 
 def _store_entry(hass: HomeAssistant) -> ConfigEntry | None:
@@ -184,6 +267,82 @@ def _register_services(hass: HomeAssistant) -> None:
         for connection in custom:
             await _append_app(apps, connection, entry, official=False)
 
+        configured_grants = (
+            entry.data.get(CONF_CAPABILITY_GRANTS, []) if entry else []
+        )
+        grants = {str(item) for item in configured_grants}
+        installed = {
+            str(app["id"])
+            for app in apps
+            if app["installed"]
+            and (not app["joulina"] or app["installed_contract_compatible"])
+        }
+        contracts = contracts_from_catalog(apps)
+        capability_registry: dict[str, dict[str, Any]] = {}
+        for app_id, contract in contracts.items():
+            for provider in contract.provides:
+                registry_entry = capability_registry.setdefault(
+                    provider.capability,
+                    {
+                        "capability": provider.capability,
+                        "providers": [],
+                        "provider": None,
+                        "app_id": None,
+                        "name": None,
+                        "available": False,
+                        "conflict": False,
+                    },
+                )
+                app_name = next(
+                    (str(app.get("name")) for app in apps if app.get("id") == app_id),
+                    app_id,
+                )
+                provider_entry = {
+                    **contract_as_dict(contract),
+                    "app_id": app_id,
+                    "name": app_name,
+                    "available": app_id in installed,
+                    "provider": {
+                        "capability": provider.capability,
+                        "version": provider.version,
+                        "permissions": list(provider.permissions),
+                        "services": list(provider.services),
+                        "events": list(provider.events),
+                    },
+                }
+                registry_entry["providers"].append(provider_entry)
+                if registry_entry["provider"] is None:
+                    registry_entry["provider"] = provider_entry["provider"]
+                    registry_entry["app_id"] = app_id
+                    registry_entry["name"] = app_name
+                registry_entry["available"] = (
+                    registry_entry["available"] or provider_entry["available"]
+                )
+                registry_entry["conflict"] = len(registry_entry["providers"]) > 1
+        for app in apps:
+            if app["id"] not in contracts:
+                continue
+            try:
+                resolution = resolve_dependencies(
+                    str(app["id"]), contracts, installed=installed, grants=grants
+                )
+                app["dependency_order"] = resolution.order
+                app["dependency_providers"] = {
+                    capability: provider.app_id
+                    for capability, provider in resolution.providers.items()
+                }
+                app["blocked_permissions"] = resolution.blocked_permissions
+                app["optional_capabilities"] = [
+                    item.capability for item in resolution.missing_optional
+                ]
+                app["dependency_error"] = None
+            except ContractError as err:
+                app["dependency_order"] = []
+                app["dependency_providers"] = {}
+                app["blocked_permissions"] = []
+                app["optional_capabilities"] = []
+                app["dependency_error"] = str(err)
+
         repositories = [
             {
                 "repository": connection[CONF_REPOSITORY],
@@ -205,6 +364,8 @@ def _register_services(hass: HomeAssistant) -> None:
             },
             "repositories": repositories,
             "addons": [dict(addon) for addon in OFFICIAL_ADDONS],
+            "capabilities": capability_registry,
+            "capability_grants": sorted(grants),
             "restart_required": bool(hass.data.get(DATA_RESTART_REQUIRED, False)),
             "apps": apps,
         }
@@ -235,6 +396,25 @@ def _register_services(hass: HomeAssistant) -> None:
 
         latest_version = AwesomeVersion(normalize_version(latest))
         installed_version = AwesomeVersion(normalize_version(installed))
+        installed_contract = await hass.async_add_executor_job(
+            _installed_contract_sync, hass, domain
+        )
+        expected_contract = connection.get("joulina") or {}
+        installed_contract_compatible = _contracts_match(
+            installed_contract, expected_contract
+        )
+        declared_services = [
+            str(service)
+            for provider in (installed_contract or {}).get("provides", [])
+            if isinstance(provider, dict)
+            for service in provider.get("services", [])
+            if isinstance(service, str) and "." in service
+        ]
+        missing_services = [
+            service
+            for service in declared_services
+            if not hass.services.has_service(*service.split(".", 1))
+        ]
         apps.append(
             {
                 "id": connection.get("id") or repository,
@@ -246,8 +426,20 @@ def _register_services(hass: HomeAssistant) -> None:
                 "repository": repository,
                 "official": official,
                 "dependencies": list(connection.get("dependencies", [])),
+                "joulina": connection.get("joulina") or {},
+                "contract": connection.get("joulina") or {},
                 "installed": installed != "0.0.0",
                 "installed_version": installed,
+                "installed_contract": installed_contract,
+                "installed_contract_compatible": installed_contract_compatible,
+                "runtime_loaded": bool(domain and domain in hass.config.components),
+                "contract_health": {
+                    "healthy": not missing_services,
+                    "missing_services": missing_services,
+                },
+                "backups": await hass.async_add_executor_job(
+                    _available_backups_sync, hass, domain
+                ),
                 "latest_version": latest,
                 "update_available": latest_version > installed_version,
                 "release_url": release_url,
@@ -332,35 +524,90 @@ def _register_services(hass: HomeAssistant) -> None:
         )
         return {"success": True, "repository": repository}
 
-    async def _install_app(call: ServiceCall) -> dict[str, Any]:
-        repository = call.data[CONF_REPOSITORY].strip().strip("/")
+    async def _rollback_app(call: ServiceCall) -> dict[str, Any]:
+        domain = str(call.data["domain"]).strip()
+        version = await hass.async_add_executor_job(_rollback_sync, hass, domain)
+        hass.data[DATA_RESTART_REQUIRED] = True
+        return {
+            "success": True,
+            "domain": domain,
+            "version": version,
+            "restart_required": True,
+        }
+
+    async def _call_capability(call: ServiceCall) -> dict[str, Any]:
+        """Route one approved consumer request to a versioned capability endpoint."""
         entry = _store_entry(hass)
-        connection = next(
-            (
-                dict(app)
-                for app in OFFICIAL_APPS
-                if app[CONF_REPOSITORY] == repository
-            ),
-            None,
-        )
-        if connection is None:
-            connection = next(
-                (
-                    item
-                    for item in _custom_repositories(entry)
-                    if item.get(CONF_REPOSITORY) == repository
-                ),
-                None,
+        if entry is None:
+            raise HomeAssistantError("Joulina capability access is not configured")
+        consumer_id = str(call.data["consumer"])
+        capability = str(call.data["capability"])
+        endpoint = str(call.data["service"])
+        contracts = contracts_from_catalog(_catalog_connections(entry))
+        try:
+            resolution = resolve_dependencies(
+                consumer_id,
+                contracts,
+                grants=set(entry.data.get(CONF_CAPABILITY_GRANTS, [])),
             )
-        if connection is None:
-            raise HomeAssistantError("Repository is not in the Joulina catalog")
+        except ContractError as err:
+            raise HomeAssistantError(f"Capability request is not compatible: {err}") from err
+        provider = resolution.providers.get(capability)
+        if provider is None:
+            raise HomeAssistantError(f"Consumer {consumer_id} does not require {capability}")
+        if resolution.blocked_permissions:
+            raise HomeAssistantError("Capability permission has not been granted")
+        if endpoint not in provider.services:
+            raise HomeAssistantError("Requested service is not declared by the provider")
+        domain, service = endpoint.split(".", 1)
+        if not hass.services.has_service(domain, service):
+            raise HomeAssistantError("Capability provider service is not currently available")
+        response = await hass.services.async_call(
+            domain,
+            service,
+            dict(call.data.get("service_data") or {}),
+            blocking=True,
+            return_response=True,
+        )
+        return {
+            "capability": capability,
+            "api_version": provider.version,
+            "provider": provider.app_id,
+            "response": response,
+        }
+
+    async def _save_capability_grants(call: ServiceCall) -> dict[str, Any]:
+        """Persist scoped user approval for app-to-app data access."""
+        entry = await _ensure_entry()
+        grants = sorted(
+            {
+                str(grant).strip()
+                for grant in call.data.get("grants", [])
+                if str(grant).strip()
+            }
+        )
+        for grant in grants:
+            if len(grant.split(":")) != 4:
+                raise HomeAssistantError("Invalid scoped capability grant")
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_CAPABILITY_GRANTS: grants}
+        )
+        return {"success": True, "grants": grants}
+
+    async def _install_connection(
+        entry: ConfigEntry, connection: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Install one validated connection and retain discovered contract metadata."""
+        repository = str(connection.get(CONF_REPOSITORY) or "").strip().strip("/")
         token = _token_for(entry, connection)
         if not token:
-            raise HomeAssistantError("Add the GitHub access key in Settings first")
-
+            raise HomeAssistantError(
+                f"Add the GitHub access key for {repository} in Joulina Apps first"
+            )
         try:
-            release = await JoulinaAppStore(hass, repository, token).latest_release()
-            result = await JoulinaAppStore(hass, repository, token).install(release)
+            store = JoulinaAppStore(hass, repository, token)
+            release = await store.latest_release()
+            result = await store.install(release)
         except UpdateError as err:
             raise HomeAssistantError(str(err)) from err
 
@@ -373,18 +620,106 @@ def _register_services(hass: HomeAssistant) -> None:
                         "name": result.name,
                         "domain": result.domain,
                         "launch_path": result.launch_path,
+                        "joulina": result.contract,
                     }
                 )
         hass.config_entries.async_update_entry(
             entry, data={**entry.data, CONF_REPOSITORIES: repositories}
         )
-        hass.data[DATA_RESTART_REQUIRED] = True
         return {
             "success": True,
             "version": result.version,
             "domain": result.domain,
             "backup": str(result.backup_path) if result.backup_path else None,
             "restart_required": True,
+        }
+
+    async def _install_app(call: ServiceCall) -> dict[str, Any]:
+        """Resolve, authorize, and install an app with its capability providers."""
+        repository = call.data[CONF_REPOSITORY].strip().strip("/")
+        entry = _store_entry(hass)
+        if entry is None:
+            raise HomeAssistantError("Open Toegang in Joulina Apps before installing")
+        connections = _catalog_connections(entry)
+        connection = next(
+            (
+                item
+                for item in connections
+                if str(item.get(CONF_REPOSITORY) or "").strip().strip("/")
+                == repository
+            ),
+            None,
+        )
+        if connection is None:
+            raise HomeAssistantError("Repository is not in the Joulina catalog")
+
+        root_id = str(connection.get("id") or connection.get("domain") or repository)
+        contracts = contracts_from_catalog(connections)
+        installed: set[str] = set()
+        for candidate in connections:
+            candidate_id = str(
+                candidate.get("id")
+                or candidate.get("domain")
+                or candidate.get(CONF_REPOSITORY)
+            )
+            domain = str(candidate.get("domain") or "") or None
+            is_installed = await _installed_version(hass, domain) != "0.0.0"
+            installed_contract = await hass.async_add_executor_job(
+                _installed_contract_sync, hass, domain
+            )
+            contract_matches = _contracts_match(
+                installed_contract, candidate.get("joulina") or {}
+            )
+            if is_installed and (not candidate.get("joulina") or contract_matches):
+                installed.add(candidate_id)
+
+        try:
+            resolution = (
+                resolve_dependencies(
+                    root_id,
+                    contracts,
+                    installed=installed,
+                    grants=set(entry.data.get(CONF_CAPABILITY_GRANTS, [])),
+                )
+                if root_id in contracts
+                else Resolution(order=[root_id])
+            )
+        except ContractError as err:
+            raise HomeAssistantError(f"Joulina dependency check failed: {err}") from err
+        if resolution.blocked_permissions:
+            needed = sorted(
+                {
+                    grant
+                    for block in resolution.blocked_permissions
+                    for grant in block["grants"]
+                }
+            )
+            raise HomeAssistantError(
+                "Approve capability access in Joulina Apps -> Toegang: "
+                + ", ".join(needed)
+            )
+
+        by_id = {
+            str(
+                item.get("id") or item.get("domain") or item.get(CONF_REPOSITORY)
+            ): item
+            for item in connections
+        }
+        results: list[dict[str, Any]] = []
+        for app_id in resolution.order:
+            dependency = by_id.get(app_id)
+            if dependency is None:
+                raise HomeAssistantError(f"No install source for dependency {app_id}")
+            results.append(await _install_connection(entry, dependency))
+
+        if root_id not in resolution.order:
+            results.append(await _install_connection(entry, connection))
+        hass.data[DATA_RESTART_REQUIRED] = True
+        primary = results[-1]
+        return {
+            **primary,
+            "installed_apps": [result["domain"] for result in results],
+            "dependency_order": resolution.order,
         }
 
     if not hass.services.has_service(DOMAIN, "get_store"):
@@ -409,6 +744,28 @@ def _register_services(hass: HomeAssistant) -> None:
             ),
             supports_response=SupportsResponse.ONLY,
         )
+        hass.services.async_register(
+            DOMAIN,
+            "call_capability",
+            _call_capability,
+            vol.Schema(
+                {
+                    vol.Required("consumer"): str,
+                    vol.Required("capability"): str,
+                    vol.Required("service"): str,
+                    vol.Optional("service_data", default={}): dict,
+                }
+            ),
+            SupportsResponse.ONLY,
+        )
+        async_register_admin_service(
+            hass,
+            DOMAIN,
+            "save_capability_grants",
+            _save_capability_grants,
+            schema=vol.Schema({vol.Required("grants"): [str]}),
+            supports_response=SupportsResponse.ONLY,
+        )
         async_register_admin_service(
             hass,
             DOMAIN,
@@ -429,6 +786,14 @@ def _register_services(hass: HomeAssistant) -> None:
             "remove_connection",
             _remove_connection,
             schema=vol.Schema({vol.Required(CONF_REPOSITORY): str}),
+            supports_response=SupportsResponse.ONLY,
+        )
+        async_register_admin_service(
+            hass,
+            DOMAIN,
+            "rollback_app",
+            _rollback_app,
+            schema=vol.Schema({vol.Required("domain"): str}),
             supports_response=SupportsResponse.ONLY,
         )
         async_register_admin_service(

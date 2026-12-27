@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0
+
+- Add versioned capability contracts for app-to-app services and events.
+- Resolve hard and optional providers with semver ranges, cycle checks, and conflict detection.
+- Install required capability providers before consumers.
+- Add scoped inter-app data permissions and a capability health registry.
+- Validate contracts in release archives and retain install metadata.
+- Add Store-driven rollback to verified previous versions.
+- Publish Tracking's `presence@1.0.0` service and change event as the first provider.
+
 ## 1.0.6 bootstrap / 1.4.6 Store
 
 - Keep the native add-on as a stable bootstrap instead of rebuilding it for catalog updates.

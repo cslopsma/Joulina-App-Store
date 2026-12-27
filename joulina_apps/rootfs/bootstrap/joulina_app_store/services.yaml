@@ -51,9 +51,53 @@ remove_connection:
       required: true
       selector:
         text:
+call_capability:
+  name: Call versioned Joulina capability
+  description: Route an approved app-to-app request to a declared provider service.
+  fields:
+    consumer:
+      name: Consumer app domain
+      required: true
+      selector:
+        text:
+    capability:
+      name: Capability
+      required: true
+      selector:
+        text:
+    service:
+      name: Declared provider service
+      required: true
+      selector:
+        text:
+    service_data:
+      name: Provider service data
+      required: false
+      selector:
+        object:
+
+save_capability_grants:
+  name: Save inter-app data permissions
+  description: Replace the scoped consumer-provider-capability permission grants.
+  fields:
+    grants:
+      name: Permission grants
+      required: true
+      selector:
+        text:
+          multiple: true
+rollback_app:
+  name: Roll back Joulina app
+  description: Restore the newest verified backup for one installed Joulina app.
+  fields:
+    domain:
+      name: App domain
+      required: true
+      selector:
+        text:
 install_app:
   name: Install catalog app
-  description: Verify and install the latest private release for a catalog repository.
+  description: Resolve, authorize, verify, and install an app with its required providers.
   fields:
     repository:
       name: App repository
