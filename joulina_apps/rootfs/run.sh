@@ -29,8 +29,14 @@ if [ "$changed" -eq 1 ]; then
     ) &
 fi
 
-bashio::log.info "Joulina Apps is ready. Store updates are delivered through Home Assistant Apps."
-while true; do
-    bashio::log.info "Joulina Apps bootstrap is active; managed apps update through the Joulina panel."
-    sleep 3600
-done
+export DISPLAY=:99
+export XDG_RUNTIME_DIR=/tmp/runtime-root
+mkdir -p "$XDG_RUNTIME_DIR" /data/chrome-profile
+chmod 700 "$XDG_RUNTIME_DIR"
+
+bashio::log.info "Joulina Apps is ready. The bundled Google Auth browser is available through Ingress."
+Xvfb :99 -screen 0 1440x900x24 -nolisten tcp &
+fluxbox &
+x11vnc -display :99 -forever -shared -rfbport 5900 -nopw -quiet &
+websockify --web=/usr/share/novnc 8099 localhost:5900 &
+exec python3 /app/auth_bridge.py

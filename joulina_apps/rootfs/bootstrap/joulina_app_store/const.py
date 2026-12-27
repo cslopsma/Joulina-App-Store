@@ -1,7 +1,7 @@
 """Constants for the Joulina App Store."""
 
 DOMAIN = "joulina_app_store"
-VERSION = "1.5.8"
+VERSION = "1.5.9"
 NAME = "Joulina Apps"
 PLATFORMS = ()
 DEFAULT_REPOSITORY = "cslopsma/Joulina-Tracking"
@@ -20,15 +20,11 @@ OFFICIAL_ADDONS = (
     {
         "id": "joulina_google_auth",
         "name": "Joulina Google Auth",
-        "description": (
-            "Vereist voor het toevoegen van Google Find My-tags. "
-            "Runt de beveiligde browserauthflow binnen Home Assistant."
-        ),
+        "description": "Ingebouwde beveiligde browser in Joulina Apps voor Google Find My.",
         "required_for": "Google Find My-tags",
-        "repository": "cslopsma/Joulina-Google-Auth",
-        "repository_url": "https://github.com/cslopsma/Joulina-Google-Auth",
-        "slug_suffix": "joulina_google_auth",
+        "slug_suffix": "joulina_apps",
         "ingress": True,
+        "bundled": True,
     },
 )
 OFFICIAL_APPS = (

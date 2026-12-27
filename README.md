@@ -1,6 +1,6 @@
-# Joulina Apps
+# Joulina Apps Core
 
-Public bootstrap Store for installing Joulina products from private repositories. This is the only public Joulina repository; Joulina-Tracking and helper repositories remain private.
+Joulina Apps is the fixed Core layer for the ecosystem. Core installs, updates, activates, secures, and connects every Joulina app installed from private repositories. The Core add-on provides the Store and shared protected runtime services, including the Google authentication browser. Joulina-Tracking and other app repositories remain separate modules above Core.
 
 This repository contains no tracker logic, Google authentication code, account keys, release assets, or private repository token. It provides one Home Assistant admin panel for catalog, private access, verification, installation, updates, and restart status.
 

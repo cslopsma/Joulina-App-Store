@@ -484,6 +484,9 @@ class JoulinaAppStore extends HTMLElement {
       (item) => item.slug.endsWith(definition.slug_suffix)
     );
     if (!addon) {
+      if (definition.bundled) {
+        throw new Error(`${definition.name} is ingebouwd in Joulina Apps; start Joulina Apps opnieuw`);
+      }
       try {
         await this.supervisor("/store/repositories", "post", {
           repository: definition.repository_url,

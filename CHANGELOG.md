@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.9
+
+- Bundle the Google Find My authentication browser inside the Joulina Apps add-on.
+- Route Tracking to the bundled add-on Ingress without cloning a private helper repository.
+- Keep Joulina Apps as the only visible Home Assistant Apps entry.
+
 ## 1.5.8
 
 - Delay the one-time Home Assistant restart so Supervisor can finish the add-on update successfully first.
