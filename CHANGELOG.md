@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.2
+
+- Automatically activate installed Joulina apps that explicitly declare a zero-input configuration flow.
+- Prevent endless restart status for apps installed on disk without a Home Assistant config entry.
+
 ## 1.5.1 / 1.0.7 bootstrap
 
 - Show “Herstart vereist” for installed apps that are not loaded into Home Assistant yet.

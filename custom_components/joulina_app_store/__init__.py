@@ -84,6 +84,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         require_admin=True,
     )
     _register_services(hass)
+    await _auto_configure_installed_apps(hass)
     return True
 
 
@@ -112,6 +113,46 @@ def _installed_version_sync(hass: HomeAssistant, domain: str | None) -> str:
 async def _installed_version(hass: HomeAssistant, domain: str | None) -> str:
     """Read an installed app version in the executor."""
     return await hass.async_add_executor_job(_installed_version_sync, hass, domain)
+
+
+def _auto_configurable_domains_sync(hass: HomeAssistant) -> list[str]:
+    """Find installed Joulina apps that explicitly allow zero-input activation."""
+    root = Path(hass.config.path("custom_components"))
+    domains = []
+    if not root.is_dir():
+        return domains
+    for manifest_path in root.glob("joulina_*/manifest.json"):
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        contract = manifest.get("joulina")
+        if (
+            manifest.get("config_flow") is True
+            and isinstance(contract, dict)
+            and contract.get("auto_config") is True
+            and manifest_path.parent.name == manifest.get("domain")
+        ):
+            domains.append(str(manifest["domain"]))
+    return sorted(domains)
+
+
+async def _auto_configure_installed_apps(hass: HomeAssistant) -> None:
+    """Create one config entry for safe installed apps that require no user input."""
+    domains = await hass.async_add_executor_job(
+        _auto_configurable_domains_sync, hass
+    )
+    for domain in domains:
+        if hass.config_entries.async_entries(domain):
+            continue
+        try:
+            flow = await hass.config_entries.flow.async_init(
+                domain, context={"source": "user"}
+            )
+            if flow.get("type") == "form" and flow.get("flow_id"):
+                await hass.config_entries.flow.async_configure(flow["flow_id"], {})
+        except Exception:  # noqa: BLE001 - one optional app must not block the Store
+            continue
 
 
 def _installed_contract_sync(

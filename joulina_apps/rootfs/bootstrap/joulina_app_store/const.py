@@ -1,7 +1,7 @@
 """Constants for the Joulina App Store."""
 
 DOMAIN = "joulina_app_store"
-VERSION = "1.5.1"
+VERSION = "1.5.2"
 NAME = "Joulina Apps"
 PLATFORMS = ()
 DEFAULT_REPOSITORY = "cslopsma/Joulina-Tracking"
@@ -44,6 +44,7 @@ OFFICIAL_APPS = (
         "launch_path": "/joulina",
         "dependencies": (),
         "joulina": {
+            "auto_config": True,
             "provides": (
                 {
                     "capability": "presence",
