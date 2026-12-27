@@ -326,11 +326,19 @@ async def browser_health(_request: web.Request) -> web.Response:
         runtime._stop_sync()
         runtime.state = "error"
         runtime.error = failure
+    logs = {}
+    for process, log_path in runtime.process_logs.items():
+        label = runtime.process_labels.get(process, "process")
+        if log_path.is_file():
+            logs[label] = log_path.read_text(
+                encoding="utf-8", errors="replace"
+            )[-300:]
     return web.json_response(
         {
             "state": runtime.state,
             "module": runtime.module_key,
             "message": runtime.error,
+            "logs": logs,
         }
     )
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.9
+
+- Add bounded authenticated browser process diagnostics to health responses.
+
 ## 1.7.8
 
 - Connect noVNC to websockify's root WebSocket endpoint.
