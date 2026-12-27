@@ -76,6 +76,10 @@ call_capability:
       selector:
         object:
 
+create_google_auth_session:
+  name: Create Google Auth browser session
+  description: Create a short-lived admin URL for the protected Google Find My browser.
+
 save_capability_grants:
   name: Save inter-app data permissions
   description: Replace the scoped consumer-provider-capability permission grants.

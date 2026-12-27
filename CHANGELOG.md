@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.6
+
+- Create short-lived HTTP-only admin sessions for the internal Google Auth browser.
+- Fix 401 responses during normal document navigation to the noVNC Google flow.
+
 ## 1.6.5
 
 - Route Google Auth through an authenticated Joulina Core view with no add-on Ingress panel.

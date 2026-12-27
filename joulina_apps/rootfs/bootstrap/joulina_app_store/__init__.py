@@ -6,7 +6,9 @@ import asyncio
 import hashlib
 import json
 import re
+import secrets
 import shutil
+import time
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -14,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import voluptuous as vol
 from aiohttp import WSMsgType, web
 from awesomeversion import AwesomeVersion
-from homeassistant.components.http import HomeAssistantView, StaticPathConfig, require_admin
+from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.components.panel_custom import async_register_panel
 from homeassistant.core import ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
@@ -49,23 +51,57 @@ if TYPE_CHECKING:
 
 PANEL_PATH = "joulina-app-store"
 DATA_RESTART_REQUIRED = f"{DOMAIN}_restart_required"
+DATA_GOOGLE_AUTH_SESSIONS = f"{DOMAIN}_google_auth_sessions"
 GOOGLE_AUTH_BASE = "http://78524d8a-joulina-apps.local.hass.io:8099"
+GOOGLE_AUTH_TTL = 60 * 60
 
 
 class JoulinaGoogleAuthProxy(HomeAssistantView):
-    """Admin-only bridge to the on-demand Google Auth runtime in Joulina Core."""
+    """Bridge a short-lived admin session to the on-demand Google Auth runtime."""
 
     url = "/joulina_app_store/google-auth/{path:.*}"
     name = "joulina_app_store:google_auth"
-    requires_auth = True
+    requires_auth = False
 
-    @require_admin
+    def __init__(self, hass: HomeAssistant) -> None:
+        """Keep the Home Assistant owner for session validation."""
+        self.hass = hass
+
+    def _touch_session(self, token: str) -> bool:
+        sessions = self.hass.data.setdefault(DATA_GOOGLE_AUTH_SESSIONS, {})
+        now = time.time()
+        expired = [key for key, expires_at in sessions.items() if expires_at < now]
+        for key in expired:
+            sessions.pop(key, None)
+        if token not in sessions:
+            return False
+        sessions[token] = now + GOOGLE_AUTH_TTL
+        return True
+
     async def get(self, request: web.Request, path: str) -> web.StreamResponse:
-        """Proxy authenticated noVNC assets and its VNC WebSocket."""
+        """Start a cookie session once, then proxy noVNC assets and WebSocket."""
+        if path == "start":
+            token = str(request.query.get("token") or "")
+            if not self._touch_session(token):
+                raise web.HTTPForbidden()
+            response = web.HTTPFound("/joulina_app_store/google-auth/")
+            response.set_cookie(
+                "joulina_google_auth_session",
+                token,
+                max_age=GOOGLE_AUTH_TTL,
+                httponly=True,
+                secure=request.scheme == "https",
+                samesite="Strict",
+                path="/joulina_app_store/google-auth/",
+            )
+            return response
+        token = str(request.cookies.get("joulina_google_auth_session") or "")
+        if not self._touch_session(token):
+            raise web.HTTPUnauthorized()
         if request.headers.get("Upgrade", "").lower() == "websocket":
             return await self._websocket(request, path)
         query = f"?{request.query_string}" if request.query_string else ""
-        session = async_get_clientsession(request.app["hass"])
+        session = async_get_clientsession(self.hass)
         target = f"{GOOGLE_AUTH_BASE}/{path}{query}"
         async with session.get(target) as response:
             headers = {}
@@ -82,7 +118,7 @@ class JoulinaGoogleAuthProxy(HomeAssistantView):
         """Relay one authenticated browser-to-noVNC WebSocket."""
         client = web.WebSocketResponse()
         await client.prepare(request)
-        session = async_get_clientsession(request.app["hass"])
+        session = async_get_clientsession(self.hass)
         protocols = request.headers.getall("Sec-WebSocket-Protocol", [])
         target = GOOGLE_AUTH_BASE.replace("http://", "ws://", 1)
         query = f"?{request.query_string}" if request.query_string else ""
@@ -127,7 +163,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Register the App Store panel and static frontend."""
     component_dir = Path(__file__).parent
     cache_key = await hass.async_add_executor_job(_frontend_cache_key, component_dir)
-    hass.http.register_view(JoulinaGoogleAuthProxy())
+    hass.http.register_view(JoulinaGoogleAuthProxy(hass))
     await hass.http.async_register_static_paths(
         [
             StaticPathConfig(
@@ -659,6 +695,16 @@ def _register_services(hass: HomeAssistant) -> None:
             }
         )
 
+    async def _create_google_auth_session(call: ServiceCall) -> dict[str, Any]:
+        """Create one short-lived URL for the admin Google Auth browser."""
+        token = secrets.token_urlsafe(32)
+        sessions = hass.data.setdefault(DATA_GOOGLE_AUTH_SESSIONS, {})
+        sessions[token] = time.time() + 120
+        return {
+            "success": True,
+            "url": f"/joulina_app_store/google-auth/start?token={token}",
+        }
+
     async def _save_token(call: ServiceCall) -> dict[str, Any]:
         entry = _store_entry(hass)
         if call.data.get("clear_token") and entry is None:
@@ -1011,6 +1057,13 @@ def _register_services(hass: HomeAssistant) -> None:
             DOMAIN,
             "get_store",
             _get_store,
+            supports_response=SupportsResponse.ONLY,
+        )
+        async_register_admin_service(
+            hass,
+            DOMAIN,
+            "create_google_auth_session",
+            _create_google_auth_session,
             supports_response=SupportsResponse.ONLY,
         )
         async_register_admin_service(
