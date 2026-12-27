@@ -1,0 +1,26 @@
+get_store:
+  name: Read App Store
+  description: Return safe catalog and connection status for the Joulina App Store panel.
+save_connection:
+  name: Save private repository connection
+  description: Save or clear GitHub access without returning the token.
+  fields:
+    repository:
+      name: Private repository
+      required: true
+      selector:
+        text:
+    token:
+      name: GitHub token
+      required: false
+      selector:
+        text:
+          type: password
+    clear_token:
+      name: Clear token
+      required: false
+      selector:
+        boolean:
+install_app:
+  name: Install Joulina-Tracking
+  description: Verify and install the latest private Joulina-Tracking release.

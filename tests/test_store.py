@@ -3,18 +3,27 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import io
+import sys
 import zipfile
+from pathlib import Path
 
 import pytest
 
-from custom_components.joulina_app_store.store import (
-    JoulinaAppStore,
-    UpdateError,
-    expected_checksum,
-    parse_release,
-    verify_archive,
+STORE_PATH = (
+    Path(__file__).parents[1] / "custom_components" / "joulina_app_store" / "store.py"
 )
+STORE_SPEC = importlib.util.spec_from_file_location("joulina_store_under_test", STORE_PATH)
+assert STORE_SPEC and STORE_SPEC.loader
+STORE_MODULE = importlib.util.module_from_spec(STORE_SPEC)
+sys.modules[STORE_SPEC.name] = STORE_MODULE
+STORE_SPEC.loader.exec_module(STORE_MODULE)
+JoulinaAppStore = STORE_MODULE.JoulinaAppStore
+UpdateError = STORE_MODULE.UpdateError
+expected_checksum = STORE_MODULE.expected_checksum
+parse_release = STORE_MODULE.parse_release
+verify_archive = STORE_MODULE.verify_archive
 
 REPOSITORY = "owner/private-repo"
 

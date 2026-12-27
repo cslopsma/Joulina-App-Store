@@ -1,17 +1,25 @@
-# Joulina App Store
+# Joulina Apps
 
-Public HACS App Store for installing Joulina products from private repositories.
+Public HACS interface for installing Joulina products from private repositories. The internal service layer and repository remain named Joulina App Store.
 
-This repository contains no tracker logic, Google authentication code, account keys, release assets, or private repository token. It only exposes a Home Assistant store entry that downloads and verifies the selected private app release.
+This repository contains no tracker logic, Google authentication code, account keys, release assets, or private repository token. It provides one Home Assistant admin panel for catalog, private access, verification, installation, updates, and restart status.
+
+## Interface
+
+- **Apps** shows installed and available versions in one list with a single install or update action.
+- **Toegang** manages the private repository and masked GitHub token in one place.
+- The Store only returns safe metadata to the browser. Token contents and private app keys stay in Home Assistant.
+- The old separate Joulina update entity is replaced by the App Store panel.
 
 ## Install
 
 1. In HACS, add `https://github.com/cslopsma/Joulina-App-Store` as a custom integration repository.
-2. Download **Joulina App Store** and restart Home Assistant.
+2. Download **Joulina Apps** and restart Home Assistant.
 3. Add the integration and enter the private repository `cslopsma/Joulina-Tracking`.
 4. Enter a GitHub fine-grained personal access token limited to that repository with read-only **Contents** access.
-5. Open the Joulina-Tracking store entity and install the latest private release.
-6. Restart Home Assistant.
+5. Open **Joulina Apps** in the Home Assistant sidebar.
+6. Install or update Joulina-Tracking from **Apps**.
+7. Use the restart action shown after installation.
 
 ## Security
 
@@ -24,4 +32,4 @@ This repository contains no tracker logic, Google authentication code, account k
 
 ## Separate responsibilities
 
-HACS maintains this public App Store. The App Store reads private Joulina repositories independently, so an import or dependency failure in `joulina_tracking` cannot disable recovery or installation. It supports clean first installs after the target component was removed and removes stale failed-install work directories automatically.
+HACS maintains this public App Store. The App Store reads private Joulina repositories independently, so an import or dependency failure in `joulina_tracking` cannot disable recovery or installation. It supports clean first installs after the target component was removed and removes stale failed-install work directories automatically. Python/dependency changes still require the Home Assistant restart offered by the panel.

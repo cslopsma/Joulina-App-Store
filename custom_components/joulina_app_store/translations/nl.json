@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "Private toegang voor de Joulina App Store",
+        "title": "Private toegang voor Joulina Apps",
         "description": "Voeg een GitHub fine-grained token toe met alleen-lezenrecht op Contents van de private repository. Het token blijft in deze Home Assistant config-entry en zit nooit in de publieke App Store.",
         "data": {
           "repository": "Private repository",
