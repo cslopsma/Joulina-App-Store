@@ -181,12 +181,25 @@ def _installed_contract_sync(
     return dict(contract) if isinstance(contract, dict) and contract else None
 
 
+def _normalize_contract(contract: dict[str, Any] | None) -> dict[str, Any]:
+    """Normalize optional empty fields before comparing app and catalog contracts."""
+    normalized = json.loads(json.dumps(contract or {}))
+    for key in ("provides", "requires", "modules"):
+        if normalized.get(key) == []:
+            normalized.pop(key)
+    for key in ("provides", "modules"):
+        for item in normalized.get(key, []):
+            if isinstance(item, dict):
+                for optional in ("permissions", "services", "events"):
+                    if item.get(optional) == []:
+                        item.pop(optional)
+    return normalized
+
+
 def _contracts_match(installed: dict[str, Any] | None, expected: dict[str, Any]) -> bool:
     """Compare contracts by JSON semantics, ignoring tuple/list container differences."""
-    if not installed and not expected:
-        return True
     try:
-        return json.loads(json.dumps(installed or {})) == json.loads(json.dumps(expected))
+        return _normalize_contract(installed) == _normalize_contract(expected)
     except (TypeError, ValueError):
         return False
 

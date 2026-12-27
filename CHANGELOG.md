@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1
+
+- Normalize empty optional contract fields so installed apps correctly report their capabilities as available.
+
 ## 1.6.0
 
 - Add verified `joulina.modules` runtime contracts for apps.
