@@ -31,4 +31,4 @@ fi
 
 bashio::log.info "Joulina Apps Core is ready. Google Auth starts only when opened."
 python3 /app/module_supervisor.py &
-exec python3 /app/google_auth_launcher.py
+exec python3 /app/browser_launcher.py

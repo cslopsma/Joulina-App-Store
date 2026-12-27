@@ -1,7 +1,7 @@
 """Constants for the Joulina App Store."""
 
 DOMAIN = "joulina_app_store"
-VERSION = "1.6.6"
+VERSION = "1.7.0"
 NAME = "Joulina Apps"
 PLATFORMS = ()
 DEFAULT_REPOSITORY = "cslopsma/Joulina-Tracking"
@@ -16,17 +16,7 @@ ACCESS_REQUEST_URL = (
     "template=access-request.yml"
 )
 TARGET_DOMAIN = "joulina_tracking"
-OFFICIAL_ADDONS = (
-    {
-        "id": "joulina_google_auth",
-        "name": "Joulina Google Auth",
-        "description": "Ingebouwde beveiligde browser in Joulina Apps voor Google Find My.",
-        "required_for": "Google Find My-tags",
-        "slug_suffix": "joulina_apps",
-        "ingress": True,
-        "bundled": True,
-    },
-)
+OFFICIAL_ADDONS = ()
 OFFICIAL_APPS = (
     {
         "id": "joulina_tracking",

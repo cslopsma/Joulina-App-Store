@@ -219,6 +219,12 @@ def main() -> int:
             errors.pop(key, None)
 
         for key, (source, spec) in discovered.items():
+            if spec.get("autostart", True) is False:
+                existing = running.pop(key, None)
+                if existing:
+                    stop_module(existing)
+                errors.pop(key, None)
+                continue
             try:
                 digest = fingerprint(source, spec)
                 current = running.get(key)

@@ -76,9 +76,20 @@ call_capability:
       selector:
         object:
 
-create_google_auth_session:
-  name: Create Google Auth browser session
-  description: Create a short-lived admin URL for the protected Google Find My browser.
+create_browser_session:
+  name: Create app browser session
+  description: Create a short-lived admin URL for an on-demand browser module owned by a Joulina app.
+  fields:
+    owner:
+      name: App domain
+      required: true
+      selector:
+        text:
+    module:
+      name: Browser module ID
+      required: true
+      selector:
+        text:
 
 save_capability_grants:
   name: Save inter-app data permissions

@@ -44,6 +44,7 @@ class RuntimeModule:
     owner: str
     entrypoint: str
     requirements: str | None = None
+    autostart: bool = True
 
 
 @dataclass(frozen=True)
@@ -165,6 +166,7 @@ def parse_app_contract(app_id: str, data: dict[str, Any]) -> AppContract:
                 owner=app_id,
                 entrypoint=entrypoint,
                 requirements=str(requirements) if requirements else None,
+                autostart=bool(raw.get("autostart", True)),
             )
         )
 
@@ -242,6 +244,7 @@ def contract_as_dict(contract: AppContract) -> dict[str, Any]:
                 "owner": module.owner,
                 "entrypoint": module.entrypoint,
                 "requirements": module.requirements,
+                "autostart": module.autostart,
             }
             for module in contract.modules
         ],

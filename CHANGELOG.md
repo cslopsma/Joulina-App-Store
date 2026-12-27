@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.0
+
+- Generalize the browser runtime for app-owned on-demand modules.
+- Remove Google-specific driver code and dependencies from Joulina Core.
+- Replace Google-named sessions with generic owner/module browser sessions.
+
 ## 1.6.6
 
 - Create short-lived HTTP-only admin sessions for the internal Google Auth browser.
