@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import date
@@ -38,8 +39,17 @@ PANEL_PATH = "joulina-app-store"
 DATA_RESTART_REQUIRED = f"{DOMAIN}_restart_required"
 
 
+def _frontend_cache_key(component_dir: Path) -> str:
+    """Hash the panel content so Store frontend updates cannot reuse stale JS."""
+    digest = hashlib.sha256(VERSION.encode())
+    digest.update((component_dir / "www" / "app.js").read_bytes())
+    return digest.hexdigest()[:12]
+
+
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Register the App Store panel and static frontend."""
+    component_dir = Path(__file__).parent
+    cache_key = await hass.async_add_executor_job(_frontend_cache_key, component_dir)
     await hass.http.async_register_static_paths(
         [
             StaticPathConfig(
@@ -60,7 +70,7 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         webcomponent_name="joulina-app-store",
         sidebar_title="Joulina Apps",
         sidebar_icon="mdi:apps",
-        module_url=f"/joulina_app_store/app.js?v={VERSION}",
+        module_url=f"/joulina_app_store/app.js?v={VERSION}-{cache_key}",
         config_panel_domain=DOMAIN,
         require_admin=True,
     )
@@ -212,6 +222,7 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
                 ),
                 "repository": repository,
                 "official": official,
+                "dependencies": list(connection.get("dependencies", [])),
                 "installed": installed != "0.0.0",
                 "installed_version": installed,
                 "latest_version": latest,

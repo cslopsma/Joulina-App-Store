@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.1
+
+- Hide helper add-ons from the catalog and manage them as dependencies of their Joulina app.
+- Install, start, and update required add-ons automatically before opening or updating an app.
+- Keep Joulina Apps as the one visible sidebar and Home Assistant Apps entry.
+
 ## 1.4.0
 
 - Add a separate Joulina add-ons catalog backed by Home Assistant Supervisor.
