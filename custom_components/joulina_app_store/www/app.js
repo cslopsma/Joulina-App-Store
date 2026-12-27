@@ -122,12 +122,17 @@ class JoulinaAppStore extends HTMLElement {
     return `
       <section class="page-heading">
         <div><span class="eyebrow">Instellingen</span><h1>GitHub-toegang</h1></div>
-        <span class="connection ${auth.token_configured ? "connected" : "disconnected"}"><i></i>${auth.token_configured ? "Sleutel opgeslagen" : "Geen sleutel"}</span>
+        <span class="connection ${auth.expired ? "disconnected" : auth.token_configured ? "connected" : "disconnected"}"><i></i>${auth.expired ? "Sleutel verlopen" : auth.token_configured ? (auth.days_left === null ? "Sleutel opgeslagen" : `${auth.days_left} dagen geldig`) : "Geen sleutel"}</span>
       </section>
+      <div class="access-actions">
+        <button class="primary" data-action="get-key"><ha-icon icon="mdi:key-plus"></ha-icon> Sleutel ophalen</button>
+        <button class="secondary" data-action="request-access"><ha-icon icon="mdi:account-key-outline"></ha-icon> Toegang aanvragen</button>
+      </div>
+      ${this._keyGuide ? `<section class="guide"><div><span class="step">GitHub</span><h2>Nieuwe fine-grained sleutel maken</h2><ol><li>Kies <strong>Only select repositories</strong> en selecteer de private Joulina-repositories die je gebruikt.</li><li>Geef alleen <strong>Contents: Read-only</strong> toegang.</li><li>Kies een einddatum, maak de sleutel aan en kopieer hem één keer.</li><li>Plak de sleutel hieronder en vul dezelfde einddatum in.</li></ol><button class="primary" data-action="open-key-page"><ha-icon icon="mdi:open-in-new"></ha-icon> Open GitHub</button></div></section>` : ""}
       <form class="access-form global-access">
         <div class="form-section">
           <div><span class="step">01</span><h2>GitHub-sleutel</h2><p>Fine-grained token met alleen-lezenrecht op Contents voor de Joulina-apps.</p></div>
-          <label><span>Toegangssleutel</span><div class="secret-input"><input name="token" type="password" placeholder="${auth.token_configured ? "Ingesteld — leeg laten om te bewaren" : "Plak sleutel hier"}" autocomplete="new-password"><button type="button" class="reveal" data-action="reveal" title="Sleutel tonen" aria-label="Sleutel tonen"><ha-icon icon="mdi:eye-outline"></ha-icon></button></div></label>
+          <div class="access-fields"><label><span>Toegangssleutel</span><div class="secret-input"><input name="token" type="password" placeholder="${auth.token_configured ? "Plak nieuwe sleutel om te vervangen" : "Plak sleutel hier"}" autocomplete="new-password"><button type="button" class="reveal" data-action="reveal" title="Sleutel tonen" aria-label="Sleutel tonen"><ha-icon icon="mdi:eye-outline"></ha-icon></button></div></label><label><span>Geldig tot</span><input name="expires_at" type="date" value="${this.escape(auth.expires_at || "")}"></label>${auth.expires_at ? `<small class="expiry-note ${auth.expired ? "expired" : auth.days_left <= 14 ? "soon" : ""}">${auth.expired ? "Verlopen" : `${auth.days_left} dagen resterend`} · ${this.escape(auth.expires_at)}</small>` : `<small class="expiry-note">Geen einddatum opgeslagen.</small>`}</div>
         </div>
         <div class="form-actions">${auth.token_configured ? `<button type="button" class="text-button danger" data-action="clear-key">Sleutel verwijderen</button>` : ""}<button class="primary" type="submit" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:check"></ha-icon> Sleutel opslaan</button></div>
       </form>
@@ -205,7 +210,16 @@ class JoulinaAppStore extends HTMLElement {
         .secondary { border:1px solid var(--divider-color); background:var(--card-background-color); color:var(--primary-text-color); }
         .secondary:hover { border-color:#087f8c; color:#087f8c; }
         button:disabled { opacity:.55; cursor:wait; }
+        .access-actions { display:flex; flex-wrap:wrap; gap:10px; margin:-10px 0 26px; }
+        .guide { margin:0 0 26px; padding:24px; background:var(--card-background-color); border:1px solid var(--divider-color); border-left:4px solid #087f8c; }
+        .guide h2 { margin:5px 0 14px; font-size:20px; }
+        .guide ol { margin:0 0 20px; padding-left:22px; color:var(--secondary-text-color); line-height:1.6; }
+        .guide strong { color:var(--primary-text-color); }
         .access-form { border-top:1px solid var(--divider-color); }
+        .access-fields { display:grid; gap:14px; }
+        .expiry-note { color:var(--secondary-text-color); font-size:12px; }
+        .expiry-note.soon { color:var(--warning-color,#d08a00); }
+        .expiry-note.expired { color:var(--error-color,#c83d3d); }
         .repository-section { margin-top:48px; }
         .repository-list { border-top:1px solid var(--divider-color); }
         .repository-row { display:flex; align-items:center; justify-content:space-between; gap:18px; min-height:76px; padding:15px 0; border-bottom:1px solid var(--divider-color); }
@@ -275,8 +289,8 @@ class JoulinaAppStore extends HTMLElement {
     this.render();
     try {
       const token = form.get("token") || "";
-      if (!token && !this.state.auth?.token_configured) throw new Error("Voer een GitHub-toegangssleutel in");
-      if (token) await this.call("save_access_key", { token });
+      if (!token) throw new Error("Plak de nieuwe GitHub-toegangssleutel; bestaande sleutels worden nooit getoond");
+      await this.call("save_access_key", { token, token_expires_at: form.get("expires_at") || "" });
       this._error = "";
       await this.load({ quiet: true });
     } catch (error) {
@@ -311,6 +325,9 @@ class JoulinaAppStore extends HTMLElement {
       return;
     }
     if (name === "access") { this.view = "access"; this.render(); return; }
+    if (name === "get-key") { this._keyGuide = true; this.render(); return; }
+    if (name === "open-key-page") { window.open(this.state.auth?.create_url, "_blank", "noopener,noreferrer"); return; }
+    if (name === "request-access") { window.open(this.state.auth?.request_url, "_blank", "noopener,noreferrer"); return; }
     if (name === "reveal") { const input = this.querySelector('input[name="token"]'); if (input) input.type = input.type === "password" ? "text" : "password"; return; }
     if (name === "refresh") { await this.load({ quiet: true }); return; }
     if (name === "toggle-repository") { this._repositoryForm = !this._repositoryForm; this.render(); return; }

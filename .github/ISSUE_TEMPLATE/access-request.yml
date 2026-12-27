@@ -1,0 +1,54 @@
+name: Joulina Apps access request
+
+description: Request access to one or more private Joulina apps
+
+title: "Access request: <GitHub username>"
+
+labels:
+  - access-request
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Submitting this request does not grant access. The maintainer reviews each request and may contact you before granting a limited GitHub permission.
+  - type: input
+    id: github_username
+    attributes:
+      label: GitHub username
+      description: The account that needs access.
+      placeholder: example-user
+    validations:
+      required: true
+  - type: checkboxes
+    id: apps
+    attributes:
+      label: Requested apps
+      options:
+        - label: Joulina-Tracking
+        - label: Other private Joulina app (describe below)
+    validations:
+      required: true
+  - type: textarea
+    id: reason
+    attributes:
+      label: Why do you need access?
+      description: Briefly describe your use case and Home Assistant installation.
+    validations:
+      required: true
+  - type: textarea
+    id: other_repositories
+    attributes:
+      label: Other repositories or notes
+      description: Leave empty if you only request the official apps.
+    validations:
+      required: false
+  - type: checkboxes
+    id: agreement
+    attributes:
+      label: Agreement
+      options:
+        - label: I understand access is manually reviewed and can be revoked.
+        - label: I will not share any issued repository token or private source.
+    validations:
+      required: true

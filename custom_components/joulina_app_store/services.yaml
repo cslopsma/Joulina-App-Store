@@ -11,6 +11,12 @@ save_access_key:
       selector:
         text:
           type: password
+    token_expires_at:
+      name: Expiry date
+      description: GitHub-provided expiration date in YYYY-MM-DD format.
+      required: false
+      selector:
+        date:
     clear_token:
       name: Clear key
       required: false

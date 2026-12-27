@@ -9,7 +9,7 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFl
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 
-from .const import CONF_TOKEN, DOMAIN
+from .const import CONF_TOKEN, CONF_TOKEN_EXPIRES_AT, DOMAIN
 
 
 class JoulinaAppStoreConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -31,8 +31,11 @@ class JoulinaAppStoreConfigFlow(ConfigFlow, domain=DOMAIN):
                     data_schema=self._schema(""),
                     errors={CONF_TOKEN: "token_required"},
                 )
+            data = {CONF_TOKEN: token}
+            if expires_at := user_input.get(CONF_TOKEN_EXPIRES_AT, "").strip():
+                data[CONF_TOKEN_EXPIRES_AT] = expires_at
             await self.async_set_unique_id(DOMAIN)
-            return self.async_create_entry(title="Joulina Apps", data={CONF_TOKEN: token})
+            return self.async_create_entry(title="Joulina Apps", data=data)
 
         return self.async_show_form(step_id="user", data_schema=self._schema(""))
 
@@ -43,13 +46,16 @@ class JoulinaAppStoreConfigFlow(ConfigFlow, domain=DOMAIN):
         return JoulinaAppStoreOptionsFlow(config_entry)
 
     @staticmethod
-    def _schema(token: str) -> vol.Schema:
+    def _schema(token: str, expires_at: str = "") -> vol.Schema:
         """Build the setup and edit schema."""
         return vol.Schema(
             {
                 vol.Required(CONF_TOKEN, default=token): selector.TextSelector(
                     selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
                 ),
+                vol.Optional(
+                    CONF_TOKEN_EXPIRES_AT, default=expires_at
+                ): selector.DateSelector(),
             }
         )
 
@@ -73,10 +79,14 @@ class JoulinaAppStoreOptionsFlow(OptionsFlow):
                     data_schema=JoulinaAppStoreConfigFlow._schema(""),
                     errors={CONF_TOKEN: "token_required"},
                 )
+            data = {**self._config_entry.data, CONF_TOKEN: token}
+            expires_at = user_input.get(CONF_TOKEN_EXPIRES_AT, "").strip()
+            if expires_at:
+                data[CONF_TOKEN_EXPIRES_AT] = expires_at
             self.hass.config_entries.async_update_entry(
                 self._config_entry,
                 title="Joulina Apps",
-                data={**self._config_entry.data, CONF_TOKEN: token},
+                data=data,
             )
             await self.hass.config_entries.async_reload(self._config_entry.entry_id)
             return self.async_create_entry(title="", data={})
@@ -84,6 +94,7 @@ class JoulinaAppStoreOptionsFlow(OptionsFlow):
         return self.async_show_form(
             step_id="init",
             data_schema=JoulinaAppStoreConfigFlow._schema(
-                self._config_entry.data.get(CONF_TOKEN, "")
+                self._config_entry.data.get(CONF_TOKEN, ""),
+                self._config_entry.data.get(CONF_TOKEN_EXPIRES_AT, ""),
             ),
         )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -16,11 +17,14 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.service import async_register_admin_service
 
 from .const import (
+    ACCESS_REQUEST_URL,
     CONF_REPOSITORIES,
     CONF_REPOSITORY,
     CONF_TOKEN,
+    CONF_TOKEN_EXPIRES_AT,
     DOMAIN,
     OFFICIAL_APPS,
+    TOKEN_CREATE_URL,
     VERSION,
 )
 from .store import JoulinaAppStore, UpdateError, normalize_version
@@ -105,13 +109,29 @@ def _custom_repositories(entry: ConfigEntry) -> list[dict[str, Any]]:
 
 
 def _token_for(entry: ConfigEntry, connection: dict[str, Any]) -> str:
-    """Use a repository token override or the global Joulina Apps key."""
-    return str(connection.get(CONF_TOKEN) or entry.data.get(CONF_TOKEN) or "").strip()
+    """Use an active repository token override or global Joulina Apps key."""
+    override = str(connection.get(CONF_TOKEN) or "").strip()
+    if override:
+        return override
+    if _token_days_left(str(entry.data.get(CONF_TOKEN_EXPIRES_AT) or "")) == 0:
+        return ""
+    return str(entry.data.get(CONF_TOKEN) or "").strip()
 
 
 def _app_name(repository: str) -> str:
     """Build a readable custom app name from a repository."""
     return repository.rsplit("/", 1)[-1].replace("-", " ").replace("_", " ").title()
+
+
+def _token_days_left(value: str) -> int | None:
+    """Return remaining full days for a configured access-key expiry date."""
+    if not value:
+        return None
+    try:
+        expiry = date.fromisoformat(value)
+    except ValueError:
+        return 0
+    return max(0, (expiry - date.today()).days)
 
 
 def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -120,6 +140,8 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
     async def _get_store(call: ServiceCall) -> dict[str, Any]:
         custom = _custom_repositories(entry)
         global_token_configured = bool(entry.data.get(CONF_TOKEN))
+        expires_at = str(entry.data.get(CONF_TOKEN_EXPIRES_AT) or "")
+        days_left = _token_days_left(expires_at)
         apps: list[dict[str, Any]] = []
 
         for official in OFFICIAL_APPS:
@@ -140,7 +162,12 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
         return {
             "auth": {
                 "token_configured": global_token_configured,
-                "connected": global_token_configured,
+                "connected": global_token_configured and days_left != 0,
+                "expires_at": expires_at or None,
+                "days_left": days_left,
+                "expired": bool(expires_at) and days_left == 0,
+                "create_url": TOKEN_CREATE_URL,
+                "request_url": ACCESS_REQUEST_URL,
             },
             "repositories": repositories,
             "restart_required": bool(hass.data.get(DATA_RESTART_REQUIRED, False)),
@@ -199,13 +226,28 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
         data = dict(entry.data)
         if call.data.get("clear_token"):
             data.pop(CONF_TOKEN, None)
+            data.pop(CONF_TOKEN_EXPIRES_AT, None)
         else:
             token = call.data.get(CONF_TOKEN, "").strip()
+            expires_at = call.data.get(CONF_TOKEN_EXPIRES_AT, "").strip()
             if not token:
                 raise HomeAssistantError("Enter a GitHub access key")
+            if expires_at:
+                try:
+                    date.fromisoformat(expires_at)
+                except ValueError as err:
+                    raise HomeAssistantError("Use YYYY-MM-DD for the expiry date") from err
             data[CONF_TOKEN] = token
+            if expires_at:
+                data[CONF_TOKEN_EXPIRES_AT] = expires_at
+            else:
+                data.pop(CONF_TOKEN_EXPIRES_AT, None)
         hass.config_entries.async_update_entry(entry, data=data)
-        return {"success": True, "token_configured": bool(data.get(CONF_TOKEN))}
+        return {
+            "success": True,
+            "token_configured": bool(data.get(CONF_TOKEN)),
+            "expires_at": data.get(CONF_TOKEN_EXPIRES_AT),
+        }
 
     async def _save_connection(call: ServiceCall) -> dict[str, Any]:
         repository = call.data[CONF_REPOSITORY].strip().strip("/")
@@ -315,6 +357,7 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
             schema=vol.Schema(
                 {
                     vol.Optional(CONF_TOKEN, default=""): str,
+                    vol.Optional(CONF_TOKEN_EXPIRES_AT, default=""): str,
                     vol.Optional("clear_token", default=False): bool,
                 }
             ),

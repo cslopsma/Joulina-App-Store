@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Show the saved global GitHub access-key expiry date and remaining validity.
+- Add guided key creation with the minimum required repository permissions.
+- Add a public manual access-request form for users who need a private app.
+- Prevent expired global keys from being used for release downloads.
+
 ## 1.2.0
 
 - Separate official Joulina apps from custom private repositories in the catalog.

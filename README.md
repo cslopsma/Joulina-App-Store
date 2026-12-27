@@ -7,7 +7,7 @@ This repository contains no tracker logic, Google authentication code, account k
 ## Interface
 
 - **Apps** separates official Joulina apps from custom private repositories and provides one open/install/update action per app.
-- **Toegang** stores one global masked GitHub access key and manages optional custom private repositories.
+- **Toegang** stores one global masked GitHub access key, shows its expiry date and remaining days, and manages optional custom private repositories.
 - The Store only returns safe metadata to the browser. Token contents and private app keys stay in Home Assistant.
 - The old separate Joulina update entity is replaced by the App Store panel.
 
@@ -20,6 +20,13 @@ This repository contains no tracker logic, Google authentication code, account k
 5. Install or update an official app from **Apps**.
 6. Add optional private apps under **Toegang → Custom private repositories**. A custom repository can reuse the global key or provide its own key.
 7. Use the restart action shown after installation.
+
+## Access keys and sharing
+
+- Select **Sleutel ophalen** for the required GitHub permissions and expiry-date instructions.
+- The key expiry date is metadata entered from GitHub because GitHub does not expose a fine-grained token's expiry through the repository API.
+- Expired keys are not used for release downloads.
+- **Toegang aanvragen** opens a public request form. Requests are reviewed manually and never grant access or expose a key automatically.
 
 ## Security
 
