@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+
+- Add a separate Joulina add-ons catalog backed by Home Assistant Supervisor.
+- List and manage the Joulina Google Find My Auth add-on required for Google tags.
+- Support add-on repository installation, install/start/open/update actions, and status.
+
 ## 1.3.0
 
 - Show the saved global GitHub access-key expiry date and remaining validity.

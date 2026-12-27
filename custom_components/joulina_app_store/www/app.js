@@ -30,7 +30,9 @@ class JoulinaAppStore extends HTMLElement {
     if (!quiet) this.loading = true;
     this.render();
     try {
-      this.state = { ...(await this.call("get_store")), loading: false, busy: false };
+      const store = await this.call("get_store");
+      store.addons = await this.loadAddonStatus(store.addons || []);
+      this.state = { ...store, loading: false, busy: false };
       this._loaded = true;
     } catch (error) {
       this.state = {
@@ -44,6 +46,27 @@ class JoulinaAppStore extends HTMLElement {
     } finally {
       this.loading = false;
       this.render();
+    }
+  }
+
+  async loadAddonStatus(definitions) {
+    try {
+      const result = await this._hass.callWS({type: "supervisor/api", endpoint: "/addons", method: "get"});
+      const installed = result?.addons || result?.data?.addons || [];
+      return definitions.map((definition) => {
+        const addon = installed.find((item) => item.slug.endsWith(definition.slug_suffix));
+        return {
+          ...definition,
+          slug: addon?.slug || null,
+          installed: Boolean(addon),
+          running: addon?.state === "started",
+          installed_version: addon?.version || null,
+          latest_version: addon?.version_latest || addon?.version || null,
+          update_available: Boolean(addon?.update_available),
+        };
+      });
+    } catch (error) {
+      return definitions.map((definition) => ({...definition, installed: false, supervisor_error: error?.message || String(error)}));
     }
   }
 
@@ -95,8 +118,20 @@ class JoulinaAppStore extends HTMLElement {
     `;
   }
 
+  addonRow(addon) {
+    const status = addon.running
+      ? { label: addon.update_available ? "Update beschikbaar" : "Actief", className: addon.update_available ? "ready" : "current" }
+      : addon.installed
+        ? { label: "Geïnstalleerd, gestopt", className: "muted" }
+        : { label: "Niet geïnstalleerd", className: "muted" };
+    const action = !addon.installed ? "add-addon-repository" : addon.update_available ? "update-addon" : addon.running ? "open-addon" : "start-addon";
+    const label = !addon.installed ? "Installeren" : addon.update_available ? "Bijwerken" : addon.running ? "Openen" : "Starten";
+    return `<article class="app-row"><div class="app-identity"><div class="app-mark addon-mark" aria-hidden="true"><ha-icon icon="mdi:google"></ha-icon></div><div><div class="title-line"><h2>${this.escape(addon.name)}</h2><span class="status ${status.className}">${status.label}</span></div><p>${this.escape(addon.description)}</p><div class="metadata"><span>Vereist voor <strong>${this.escape(addon.required_for || "Joulina-functie")}</strong></span><span>Versie <strong>${this.escape(addon.installed_version || addon.latest_version || "—")}</strong></span><a href="${this.escape(addon.repository_url)}" target="_blank" rel="noreferrer">Repository <ha-icon icon="mdi:open-in-new"></ha-icon></a></div></div></div><div class="app-actions"><button class="primary" data-action="${action}" data-addon="${this.escape(addon.id)}" ${this.state.busy ? "disabled" : ""}><ha-icon icon="${action === "open-addon" ? "mdi:open-in-app" : "mdi:download-outline"}"></ha-icon> ${label}</button></div></article>`;
+  }
+
   renderApps() {
     const apps = this.state.apps || [];
+    const addons = this.state.addons || [];
     const official = apps.filter((app) => app.official);
     const custom = apps.filter((app) => !app.official);
     return `
@@ -113,6 +148,7 @@ class JoulinaAppStore extends HTMLElement {
         <section class="catalog" aria-live="polite">${official.map((app) => this.appRow(app)).join("")}</section>
       </div>
       ${custom.length ? `<div class="catalog-section"><div class="section-title"><h2>Custom apps</h2><span>${custom.length} private repo${custom.length === 1 ? "" : "’s"}</span></div><section class="catalog">${custom.map((app) => this.appRow(app)).join("")}</section></div>` : ""}
+      ${addons.length ? `<div class="catalog-section"><div class="section-title"><h2>Joulina add-ons</h2><span>Home Assistant Supervisor</span></div><section class="catalog">${addons.map((addon) => this.addonRow(addon)).join("")}</section></div>` : ""}
     `;
   }
 
@@ -192,6 +228,8 @@ class JoulinaAppStore extends HTMLElement {
         .app-mark:after { content:""; position:absolute; width:34px; height:5px; background:var(--accent-color,#ed6a5a); bottom:0; left:0; }
         .app-mark span { font-size:38px; line-height:1; font-weight:850; }
         .app-mark small { font-size:10px; text-transform:uppercase; margin-top:3px; color:#b9c0c7; }
+        .app-mark.addon-mark { background:#087f8c; color:#fff; }
+        .app-mark.addon-mark ha-icon { --mdc-icon-size:36px; }
         .title-line { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
         .title-line h2 { font-size:21px; margin:0; }
         .app-row p { color:var(--secondary-text-color); margin:7px 0 15px; line-height:1.5; max-width:620px; }
@@ -317,6 +355,36 @@ class JoulinaAppStore extends HTMLElement {
     }
   }
 
+  async handleAddonAction(action, addonId) {
+    const addon = (this.state.addons || []).find((item) => item.id === addonId);
+    if (!addon) return;
+    if (action === "add-addon-repository") {
+      window.open(`https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=${encodeURIComponent(addon.repository_url)}`, "_blank", "noopener,noreferrer");
+      this._error = `Voeg de repository toe en installeer ${addon.name} in de Home Assistant add-on store. Open daarna Joulina Apps opnieuw.`;
+      this.render();
+      return;
+    }
+    try {
+      this.state.busy = true;
+      this.render();
+      if (action === "update-addon") {
+        await this._hass.callWS({type: "supervisor/api", endpoint: `/addons/${addon.slug}/update`, method: "post"});
+      } else if (action === "start-addon") {
+        await this._hass.callWS({type: "supervisor/api", endpoint: `/addons/${addon.slug}/start`, method: "post"});
+      }
+      if (action === "open-addon" || action === "start-addon") {
+        history.pushState(null, "", `/hassio/ingress/${addon.slug}`);
+        window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+      } else {
+        await this.load({ quiet: true });
+      }
+    } catch (error) {
+      this._error = error?.message || String(error);
+      this.state.busy = false;
+      this.render();
+    }
+  }
+
   async action(name, button) {
     if (name === "open") {
       const path = button?.dataset.path || "/joulina";
@@ -341,6 +409,10 @@ class JoulinaAppStore extends HTMLElement {
       if (!confirm(`Custom repository ${button.dataset.repository} verwijderen?`)) return;
       await this.call("remove_connection", { repository: button.dataset.repository });
       await this.load({ quiet: true });
+      return;
+    }
+    if (["add-addon-repository", "update-addon", "start-addon", "open-addon"].includes(name)) {
+      await this.handleAddonAction(name, button.dataset.addon);
       return;
     }
     if (name === "restart") {

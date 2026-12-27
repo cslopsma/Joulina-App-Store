@@ -23,6 +23,7 @@ from .const import (
     CONF_TOKEN,
     CONF_TOKEN_EXPIRES_AT,
     DOMAIN,
+    OFFICIAL_ADDONS,
     OFFICIAL_APPS,
     TOKEN_CREATE_URL,
     VERSION,
@@ -170,6 +171,7 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
                 "request_url": ACCESS_REQUEST_URL,
             },
             "repositories": repositories,
+            "addons": [dict(addon) for addon in OFFICIAL_ADDONS],
             "restart_required": bool(hass.data.get(DATA_RESTART_REQUIRED, False)),
             "apps": apps,
         }
