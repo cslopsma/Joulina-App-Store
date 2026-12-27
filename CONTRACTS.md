@@ -45,6 +45,31 @@ Apps without a `joulina` contract remain valid standalone apps but cannot partic
 - Providers are installed before consumers.
 - Circular dependencies are rejected before files change.
 
+## Core runtime modules
+
+A Joulina app can bundle a Python process that runs inside the single Joulina Apps Core container:
+
+```json
+{
+  "joulina": {
+    "modules": [
+      {
+        "id": "position_engine",
+        "version": "1.0.0",
+        "entrypoint": "joulina_modules/position_engine/main.py",
+        "requirements": "joulina_modules/position_engine/requirements.txt"
+      }
+    ]
+  }
+}
+```
+
+The app release ZIP must contain the declared entrypoint and optional requirements file. Core creates an isolated virtual environment, validates requirements, supervises the process, restarts it after crashes, removes it when the owning app is removed, and publishes status through `get_store`.
+
+Requirements are intentionally limited to normal package specifiers with version operators. URLs, editable installs, command flags, shell commands, and paths outside the signed release archive are rejected.
+
+Modules receive `JOULINA_MODULE_ID`, `JOULINA_OWNER`, `JOULINA_MODULE_VERSION`, `JOULINA_CONFIG_DIR`, and `JOULINA_RUNTIME_DIR`. They should communicate with Home Assistant-facing Joulina apps through declared services/events rather than importing another app's Python code.
+
 ## Privacy consent
 
 Every required permission is scoped as:

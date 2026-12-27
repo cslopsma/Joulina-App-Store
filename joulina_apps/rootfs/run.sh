@@ -34,7 +34,8 @@ export XDG_RUNTIME_DIR=/tmp/runtime-root
 mkdir -p "$XDG_RUNTIME_DIR" /data/chrome-profile
 chmod 700 "$XDG_RUNTIME_DIR"
 
-bashio::log.info "Joulina Apps is ready. The bundled Google Auth browser is available through Ingress."
+bashio::log.info "Joulina Apps Core is ready. Store modules and Google Auth runtime are active."
+python3 /app/module_supervisor.py &
 Xvfb :99 -screen 0 1440x900x24 -nolisten tcp &
 fluxbox &
 x11vnc -display :99 -forever -shared -rfbport 5900 -nopw -quiet &

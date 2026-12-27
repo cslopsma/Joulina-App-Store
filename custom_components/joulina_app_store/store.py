@@ -206,6 +206,19 @@ class JoulinaAppStore:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
             try:
                 contract = contract_from_manifest(manifest)
+                if contract:
+                    for module in contract.modules:
+                        entrypoint = work_dir / module.entrypoint
+                        if not entrypoint.is_file():
+                            raise ContractError(
+                                f"Core module {module.module_id} entrypoint is missing"
+                            )
+                        if module.requirements and not (
+                            work_dir / module.requirements
+                        ).is_file():
+                            raise ContractError(
+                                f"Core module {module.module_id} requirements are missing"
+                            )
             except ContractError as err:
                 raise UpdateError(f"Invalid Joulina contract: {err}") from err
             domain = str(manifest.get("domain") or "")

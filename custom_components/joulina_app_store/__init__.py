@@ -222,6 +222,19 @@ def _uninstall_component_sync(hass: HomeAssistant, domain: str) -> str | None:
     return str(backup_dir)
 
 
+def _core_modules_sync(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Read the latest Core module supervisor status without blocking the event loop."""
+    status_path = Path(hass.config.path(".joulina_core", "modules.json"))
+    try:
+        status = json.loads(status_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    modules = status.get("modules")
+    if not isinstance(modules, list):
+        return []
+    return [dict(module) for module in modules if isinstance(module, dict)]
+
+
 def _available_backups_sync(hass: HomeAssistant, domain: str | None) -> list[str]:
     """List validated backup versions for one installed Joulina app."""
     if not domain or re.fullmatch(r"joulina_[a-z0-9_]+", domain) is None:
@@ -354,6 +367,30 @@ def _register_services(hass: HomeAssistant) -> None:
             entry.data.get(CONF_CAPABILITY_GRANTS, []) if entry else []
         )
         grants = {str(item) for item in configured_grants}
+        core_modules = await hass.async_add_executor_job(_core_modules_sync, hass)
+        for app in apps:
+            runtime_modules = {
+                module.get("key"): module
+                for module in core_modules
+                if module.get("owner") == app.get("id")
+            }
+            declared_modules = list((app.get("joulina") or {}).get("modules", []))
+            app["modules"] = [
+                runtime_modules.get(
+                    f"{app.get('id')}.{declared.get('id')}",
+                    {
+                        "key": f"{app.get('id')}.{declared.get('id')}",
+                        "owner": app.get("id"),
+                        "id": declared.get("id"),
+                        "version": declared.get("version"),
+                        "state": "pending" if app.get("runtime_loaded") else "restart_required",
+                        "pid": None,
+                        "error": None,
+                    },
+                )
+                for declared in declared_modules
+                if isinstance(declared, dict) and declared.get("id")
+            ]
         installed = {
             str(app["id"])
             for app in apps
@@ -453,6 +490,7 @@ def _register_services(hass: HomeAssistant) -> None:
             "addons": [dict(addon) for addon in OFFICIAL_ADDONS],
             "capabilities": capability_registry,
             "capability_grants": sorted(grants),
+            "core_modules": core_modules,
             "restart_required": bool(
                 runtime_restart_required or hass.data.get(DATA_RESTART_REQUIRED, False)
             ),

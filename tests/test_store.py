@@ -155,6 +155,28 @@ def test_install_archive_rejects_invalid_joulina_contract(tmp_path) -> None:
         )
 
 
+def test_install_archive_rejects_missing_core_module(tmp_path) -> None:
+    """A declared Core runtime module must be present in the verified archive."""
+    payload = archive_bytes(
+        {
+            "manifest.json": (
+                b'{"domain":"joulina_test","name":"Test","version":"1.0.0",'
+                b'"joulina":{"modules":[{"id":"engine",'
+                b'"entrypoint":"joulina_modules/engine/main.py"}]}}'
+            ),
+            "__init__.py": b"",
+        }
+    )
+    asset_name = "joulina-test.zip"
+    checksum = f"{hashlib.sha256(payload).hexdigest()}  {asset_name}"
+    store = JoulinaAppStore(FakeHass(tmp_path), REPOSITORY, "token")
+
+    with pytest.raises(UpdateError, match="entrypoint is missing"):
+        store._install_archive(
+            verify_archive(payload, checksum, asset_name), "1.0.0"
+        )
+
+
 def test_install_archive_creates_deleted_component_without_backup(tmp_path) -> None:
     """A first install succeeds when the target component directory is absent."""
     payload = archive_bytes(

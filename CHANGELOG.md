@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0
+
+- Add verified `joulina.modules` runtime contracts for apps.
+- Run app-owned Python modules inside isolated virtual environments in the single Joulina Core container.
+- Supervise module health, crash restarts, updates, teardown, and Store status.
+- Reject missing entrypoints, unsafe paths, direct-URL requirements, and malformed module contracts before installation.
+
 ## 1.5.9
 
 - Bundle the Google Find My authentication browser inside the Joulina Apps add-on.

@@ -1,0 +1,256 @@
+"""Supervise verified Python runtime modules owned by installed Joulina apps."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import venv
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+COMPONENTS = Path("/config/custom_components")
+RUNTIME_ROOT = Path("/data/joulina_modules")
+STATUS_PATH = Path("/config/.joulina_core/modules.json")
+POLL_SECONDS = 3
+RESTART_DELAY_SECONDS = 10
+SAFE_NAME = re.compile(r"[a-z0-9_]+")
+SAFE_ENTRYPOINT = re.compile(r"[A-Za-z0-9_./-]+\.py")
+SAFE_REQUIREMENT = re.compile(
+    r"[A-Za-z0-9_.-]+(?:\[[A-Za-z0-9_,.-]+\])?(?:==|~=|>=|<=|>|<).+"
+)
+
+
+@dataclass
+class RunningModule:
+    """One supervised Core module process."""
+
+    key: str
+    source: Path
+    fingerprint: str
+    process: subprocess.Popen[bytes] | None
+    python: Path
+    entrypoint: Path
+    spec: dict[str, Any]
+    restart_at: float = 0
+    error: str | None = None
+
+
+def log(message: str) -> None:
+    print(f"[joulina-core-modules] {message}", flush=True)
+
+
+def safe_relative(base: Path, relative: str) -> Path:
+    """Resolve a path below a module root or fail closed."""
+    path = (base / relative).resolve()
+    if base.resolve() not in path.parents and path != base.resolve():
+        raise ValueError("unsafe module path")
+    return path
+
+
+def discover() -> dict[str, tuple[Path, dict[str, Any]]]:
+    """Discover module contracts from installed and verified Joulina apps."""
+    found: dict[str, tuple[Path, dict[str, Any]]] = {}
+    if not COMPONENTS.is_dir():
+        return found
+    for manifest_path in COMPONENTS.glob("joulina_*/manifest.json"):
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+            contract = manifest.get("joulina") or {}
+            owner = str(manifest.get("domain") or "")
+            if manifest_path.parent.name != owner:
+                continue
+            modules = contract.get("modules") or []
+            if not isinstance(modules, list):
+                continue
+            for raw in modules:
+                if not isinstance(raw, dict):
+                    continue
+                module_id = str(raw.get("id") or "")
+                entrypoint = str(raw.get("entrypoint") or "")
+                if not SAFE_NAME.fullmatch(module_id):
+                    continue
+                if not SAFE_ENTRYPOINT.fullmatch(entrypoint) or ".." in entrypoint.split("/"):
+                    continue
+                key = f"{owner}.{module_id}"
+                found[key] = (manifest_path.parent, {**raw, "owner": owner})
+        except (OSError, ValueError, TypeError):
+            continue
+    return found
+
+
+def fingerprint(source: Path, spec: dict[str, Any]) -> str:
+    """Hash the module source and contract so live updates trigger restarts."""
+    digest = hashlib.sha256(json.dumps(spec, sort_keys=True).encode())
+    for path in sorted(source.rglob("*")):
+        if path.is_file() and "__pycache__" not in path.parts:
+            digest.update(str(path.relative_to(source)).encode())
+            digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def validate_requirements(path: Path) -> None:
+    """Allow only pinned/indexed package requirements, never URLs or CLI flags."""
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        value = line.split("#", 1)[0].strip()
+        if not value:
+            continue
+        if not SAFE_REQUIREMENT.fullmatch(value):
+            raise ValueError(f"unsafe requirement on line {number}")
+
+
+def prepare_environment(source: Path, spec: dict[str, Any]) -> tuple[Path, Path]:
+    """Create a persistent module-specific venv and install release requirements."""
+    key = f"{spec['owner']}.{spec['id']}"
+    runtime = RUNTIME_ROOT / spec["owner"] / spec["id"]
+    runtime.mkdir(parents=True, exist_ok=True)
+    venv_dir = runtime / ".venv"
+    if not (venv_dir / "bin" / "python").is_file():
+        venv.EnvBuilder(with_pip=True, system_site_packages=True).create(venv_dir)
+    python = (venv_dir / "bin" / "python").resolve()
+    requirements = spec.get("requirements")
+    if requirements:
+        requirement_path = safe_relative(source, str(requirements))
+        if not requirement_path.is_file():
+            raise ValueError("module requirements file is missing")
+        validate_requirements(requirement_path)
+        marker = runtime / ".requirements.sha256"
+        digest = hashlib.sha256(requirement_path.read_bytes()).hexdigest()
+        if not marker.is_file() or marker.read_text().strip() != digest:
+            subprocess.run(
+                [str(python), "-m", "pip", "install", "--disable-pip-version-check", "-r", str(requirement_path)],
+                check=True,
+            )
+            marker.write_text(digest)
+    entrypoint = safe_relative(source, str(spec["entrypoint"]))
+    if not entrypoint.is_file():
+        raise ValueError("module entrypoint is missing")
+    return python, entrypoint
+
+
+def start_module(source: Path, spec: dict[str, Any], digest: str) -> RunningModule:
+    """Start one module in its own venv and working directory."""
+    key = f"{spec['owner']}.{spec['id']}"
+    python, entrypoint = prepare_environment(source, spec)
+    env = os.environ.copy()
+    env.update(
+        {
+            "JOULINA_MODULE_ID": str(spec["id"]),
+            "JOULINA_OWNER": str(spec["owner"]),
+            "JOULINA_MODULE_VERSION": str(spec.get("version") or "0.0.0"),
+            "JOULINA_CONFIG_DIR": str(Path("/config") / ".joulina_core"),
+            "JOULINA_RUNTIME_DIR": str(RUNTIME_ROOT / spec["owner"] / spec["id"]),
+        }
+    )
+    process = subprocess.Popen(
+        [str(python), str(entrypoint)], cwd=source, env=env
+    )
+    log(f"started {key} pid={process.pid}")
+    return RunningModule(key, source, digest, process, python, entrypoint, spec)
+
+
+def stop_module(module: RunningModule) -> None:
+    """Stop one module process cleanly, escalating if necessary."""
+    process = module.process
+    if process is None or process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=8)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
+    log(f"stopped {module.key}")
+
+
+def write_status(running: dict[str, RunningModule], errors: dict[str, str]) -> None:
+    """Atomically publish module status for the Store and diagnostics."""
+    STATUS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    modules = []
+    for key in sorted(set(running) | set(errors)):
+        module = running.get(key)
+        process = module.process if module else None
+        modules.append(
+            {
+                "key": key,
+                "owner": module.spec["owner"] if module else key.partition(".")[0],
+                "id": module.spec["id"] if module else key.partition(".")[2],
+                "version": module.spec.get("version") if module else None,
+                "state": "running" if process and process.poll() is None else "error",
+                "pid": process.pid if process and process.poll() is None else None,
+                "error": errors.get(key) or module.error if module else errors.get(key),
+            }
+        )
+    temp = STATUS_PATH.with_suffix(".tmp")
+    temp.write_text(json.dumps({"updated_at": time.time(), "modules": modules}), encoding="utf-8")
+    temp.replace(STATUS_PATH)
+
+
+def main() -> int:
+    """Reconcile installed module contracts with running processes forever."""
+    RUNTIME_ROOT.mkdir(parents=True, exist_ok=True)
+    running: dict[str, RunningModule] = {}
+    errors: dict[str, str] = {}
+    stopping = False
+
+    def request_stop(_signum: int, _frame: Any) -> None:
+        nonlocal stopping
+        stopping = True
+
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+
+    while not stopping:
+        discovered = discover()
+        for key in set(running) - set(discovered):
+            removed = running.pop(key)
+            stop_module(removed)
+            shutil.rmtree(
+                RUNTIME_ROOT / removed.spec["owner"] / removed.spec["id"],
+                ignore_errors=True,
+            )
+            errors.pop(key, None)
+
+        for key, (source, spec) in discovered.items():
+            try:
+                digest = fingerprint(source, spec)
+                current = running.get(key)
+                if current and current.fingerprint != digest:
+                    stop_module(current)
+                    running.pop(key, None)
+                    current = None
+                if current and current.process and current.process.poll() is None:
+                    errors.pop(key, None)
+                    continue
+                if current and time.monotonic() < current.restart_at:
+                    continue
+                if current and current.process and current.process.poll() is not None:
+                    code = current.process.returncode
+                    errors[key] = f"module exited with code {code}; restarting"
+                module = start_module(source, spec, digest)
+                module.restart_at = time.monotonic() + RESTART_DELAY_SECONDS
+                running[key] = module
+                errors.pop(key, None)
+            except Exception as err:  # noqa: BLE001 - report one module without stopping Core
+                errors[key] = str(err)
+                log(f"{key}: {err}")
+                failed = running.get(key)
+                if failed:
+                    failed.restart_at = time.monotonic() + RESTART_DELAY_SECONDS
+        write_status(running, errors)
+        time.sleep(POLL_SECONDS)
+
+    for module in running.values():
+        stop_module(module)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

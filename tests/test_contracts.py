@@ -118,6 +118,47 @@ def test_contract_rejects_invalid_service_endpoint() -> None:
         )
 
 
+def test_contract_parses_runtime_module() -> None:
+    contract = parse_app_contract(
+        "joulina_tracking",
+        {
+            "version": "1.0.0",
+            "modules": [
+                {
+                    "id": "position_engine",
+                    "version": "1.2.0",
+                    "entrypoint": "modules/position_engine.py",
+                    "requirements": "requirements.txt",
+                }
+            ],
+        },
+    )
+
+    assert contract.modules[0].owner == "joulina_tracking"
+    assert contract.modules[0].entrypoint == "modules/position_engine.py"
+
+
+def test_contract_rejects_unsafe_runtime_module_entrypoint() -> None:
+    with pytest.raises(ContractError, match="safe relative Python path"):
+        parse_app_contract(
+            "app",
+            {"modules": [{"id": "engine", "entrypoint": "../engine.py"}]},
+        )
+
+
+def test_contract_rejects_duplicate_runtime_module() -> None:
+    with pytest.raises(ContractError, match="runtime module more than once"):
+        parse_app_contract(
+            "app",
+            {
+                "modules": [
+                    {"id": "engine", "entrypoint": "engine.py"},
+                    {"id": "engine", "entrypoint": "other.py"},
+                ]
+            },
+        )
+
+
 def test_contract_rejects_duplicate_provider() -> None:
     with pytest.raises(ContractError, match="more than once"):
         parse_app_contract(

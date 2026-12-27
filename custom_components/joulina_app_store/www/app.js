@@ -2,7 +2,7 @@ class JoulinaAppStore extends HTMLElement {
   constructor() {
     super();
     this.view = "apps";
-    this.state = { loading: true, busy: false, apps: [], repositories: [], auth: {}, capabilities: {}, capability_grants: [] };
+    this.state = { loading: true, busy: false, apps: [], repositories: [], auth: {}, capabilities: {}, capability_grants: [], core_modules: [] };
     this._showAdminActions = false;
     this._error = "";
   }
@@ -50,6 +50,7 @@ class JoulinaAppStore extends HTMLElement {
         auth: { connected: false, token_configured: false },
         capabilities: {},
         capability_grants: [],
+        core_modules: [],
       };
       this._error = error?.message || String(error);
     } finally {
@@ -129,6 +130,7 @@ class JoulinaAppStore extends HTMLElement {
             ${app.contract?.provides?.length ? `<div class="contract-note"><ha-icon icon="mdi:api"></ha-icon><span>Biedt ${app.contract.provides.map((item) => `${this.escape(item.capability)} ${this.escape(item.version)}`).join(", ")}</span></div>` : ""}
             ${app.contract?.requires?.length ? `<div class="contract-note"><ha-icon icon="mdi:connection"></ha-icon><span>Gebruikt ${app.contract.requires.map((item) => `${this.escape(item.capability)} ${this.escape(item.version)}`).join(", ")}</span></div>` : ""}
             ${app.dependency_order?.length > 1 ? `<div class="contract-note"><ha-icon icon="mdi:sort-ascending"></ha-icon><span>Installatievolgorde: ${app.dependency_order.map((item) => this.escape(item)).join(" → ")}</span></div>` : ""}
+            ${app.modules?.length ? `<div class="module-stack">${app.modules.map((module) => `<span class="module-state ${module.state === "running" ? "running" : module.state === "pending" || module.state === "restart_required" ? "pending" : "failed"}"><ha-icon icon="${module.state === "running" ? "mdi:cube-outline" : module.state === "pending" || module.state === "restart_required" ? "mdi:clock-outline" : "mdi:alert-circle-outline"}"></ha-icon>${this.escape(module.id)} v${this.escape(module.version || "?")} · ${module.state === "running" ? "Core actief" : module.state === "pending" ? "Core start" : module.state === "restart_required" ? "Herstart vereist" : this.escape(module.error || "module fout")}</span>`).join("")}</div>` : ""}
             ${app.dependency_error ? `<div class="contract-note error"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>${this.escape(app.dependency_error)}</span></div>` : ""}
             <div class="metadata">
               <span>Geïnstalleerd <strong>${this.escape(app.installed ? app.installed_version : "—")}</strong></span>
@@ -356,6 +358,12 @@ class JoulinaAppStore extends HTMLElement {
         .contract-note { display:flex; align-items:flex-start; gap:6px; margin:0 0 8px; color:var(--secondary-text-color); font-size:12px; line-height:1.35; }
         .contract-note ha-icon { --mdc-icon-size:17px; color:#087f8c; }
         .contract-note.error,.contract-note.error ha-icon { color:var(--error-color,#c83d3d); }
+        .module-stack { display:grid; gap:6px; margin:2px 0 10px; }
+        .module-state { display:inline-flex; align-items:center; gap:6px; width:fit-content; padding:4px 8px; border-radius:4px; font-size:12px; }
+        .module-state ha-icon { --mdc-icon-size:16px; }
+        .module-state.running { color:var(--success-color,#248257); background:color-mix(in srgb,var(--success-color,#248257) 12%,transparent); }
+        .module-state.pending { color:var(--warning-color,#b47700); background:color-mix(in srgb,var(--warning-color,#e0a11b) 12%,transparent); }
+        .module-state.failed { color:var(--error-color,#c83d3d); background:color-mix(in srgb,var(--error-color,#c83d3d) 12%,transparent); }
         .repository-list { border-top:1px solid var(--divider-color); }
         .repository-row { display:flex; align-items:center; justify-content:space-between; gap:18px; min-height:76px; padding:15px 0; border-bottom:1px solid var(--divider-color); }
         .repository-row > div:first-child { display:grid; gap:4px; min-width:0; }

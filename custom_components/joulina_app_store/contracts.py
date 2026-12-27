@@ -36,6 +36,17 @@ class CapabilityProvider:
 
 
 @dataclass(frozen=True)
+class RuntimeModule:
+    """A Python runtime module owned by a Joulina app and supervised by Core."""
+
+    module_id: str
+    version: str
+    owner: str
+    entrypoint: str
+    requirements: str | None = None
+
+
+@dataclass(frozen=True)
 class AppContract:
     """Joulina communication contract declared by one app."""
 
@@ -45,6 +56,7 @@ class AppContract:
     domain: str = ""
     provides: tuple[CapabilityProvider, ...] = ()
     requires: tuple[CapabilityRequirement, ...] = ()
+    modules: tuple[RuntimeModule, ...] = ()
 
 
 @dataclass
@@ -123,10 +135,45 @@ def parse_app_contract(app_id: str, data: dict[str, Any]) -> AppContract:
             )
         )
 
+    modules: list[RuntimeModule] = []
+    for raw in data.get("modules", []):
+        if not isinstance(raw, dict):
+            raise ContractError("runtime module must be an object")
+        module_id = _text(raw.get("id"), "module id")
+        if re.fullmatch(r"[a-z0-9_]+", module_id) is None:
+            raise ContractError("module id must be lowercase letters, digits, or underscores")
+        entrypoint = _text(raw.get("entrypoint"), "module entrypoint")
+        unsafe_entrypoint = re.fullmatch(
+            r"[A-Za-z0-9_./-]+\.py", entrypoint
+        ) is None
+        if unsafe_entrypoint or ".." in entrypoint.split("/"):
+            raise ContractError("module entrypoint must be a safe relative Python path")
+        requirements = raw.get("requirements")
+        if requirements is not None:
+            requirements = _text(requirements, "module requirements")
+            unsafe_requirements = re.fullmatch(
+                r"[A-Za-z0-9_./-]+\.txt", requirements
+            ) is None
+            if unsafe_requirements or ".." in requirements.split("/"):
+                raise ContractError("module requirements must name a safe local .txt file")
+        module_version = _text(raw.get("version", data.get("version", "0.0.0")), "module version")
+        AwesomeVersion(module_version)
+        modules.append(
+            RuntimeModule(
+                module_id=module_id,
+                version=module_version,
+                owner=app_id,
+                entrypoint=entrypoint,
+                requirements=str(requirements) if requirements else None,
+            )
+        )
+
     if len({provider.capability for provider in provides}) != len(provides):
         raise ContractError(f"{app_id} declares a capability more than once")
     if len({requirement.capability for requirement in requires}) != len(requires):
         raise ContractError(f"{app_id} requires a capability more than once")
+    if len({module.module_id for module in modules}) != len(modules):
+        raise ContractError(f"{app_id} declares a runtime module more than once")
 
     return AppContract(
         app_id=app_id,
@@ -135,6 +182,7 @@ def parse_app_contract(app_id: str, data: dict[str, Any]) -> AppContract:
         domain=str(data.get("domain") or ""),
         provides=tuple(provides),
         requires=tuple(requires),
+        modules=tuple(modules),
     )
 
 
@@ -186,6 +234,16 @@ def contract_as_dict(contract: AppContract) -> dict[str, Any]:
                 "events": list(provider.events),
             }
             for provider in contract.provides
+        ],
+        "modules": [
+            {
+                "id": module.module_id,
+                "version": module.version,
+                "owner": module.owner,
+                "entrypoint": module.entrypoint,
+                "requirements": module.requirements,
+            }
+            for module in contract.modules
         ],
         "requires": [
             {
