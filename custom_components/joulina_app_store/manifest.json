@@ -1,0 +1,12 @@
+{
+  "domain": "joulina_app_store",
+  "name": "Joulina App Store",
+  "codeowners": ["@cslopsma"],
+  "config_flow": true,
+  "documentation": "https://github.com/cslopsma/Joulina-App-Store",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/cslopsma/Joulina-App-Store/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}

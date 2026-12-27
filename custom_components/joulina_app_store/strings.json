@@ -1,0 +1,31 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Joulina App Store private access",
+        "description": "Add a GitHub fine-grained token with read-only Contents access to the private repository. The token stays in this Home Assistant config entry and is never included in the public App Store.",
+        "data": {
+          "repository": "Private repository",
+          "token": "GitHub token"
+        }
+      }
+    },
+    "error": {
+      "invalid_repository": "Use the owner/repository format."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Update private GitHub access",
+        "data": {
+          "repository": "Private repository",
+          "token": "GitHub token"
+        }
+      }
+    },
+    "error": {
+      "invalid_repository": "Use the owner/repository format."
+    }
+  }
+}
