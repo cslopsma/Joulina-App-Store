@@ -74,12 +74,12 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         config_panel_domain=DOMAIN,
         require_admin=True,
     )
+    _register_services(hass)
     return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up services for the App Store."""
-    _register_services(hass, entry)
+    """Set up the App Store entry; services are registered during component setup."""
     return True
 
 
@@ -105,8 +105,16 @@ async def _installed_version(hass: HomeAssistant, domain: str | None) -> str:
     return await hass.async_add_executor_job(_installed_version_sync, hass, domain)
 
 
-def _custom_repositories(entry: ConfigEntry) -> list[dict[str, Any]]:
+def _store_entry(hass: HomeAssistant) -> ConfigEntry | None:
+    """Return the single Joulina Apps config entry when it exists."""
+    entries = hass.config_entries.async_entries(DOMAIN)
+    return entries[0] if entries else None
+
+
+def _custom_repositories(entry: ConfigEntry | None) -> list[dict[str, Any]]:
     """Return safe custom repository records, migrating legacy entry data."""
+    if entry is None:
+        return []
     records = entry.data.get(CONF_REPOSITORIES, [])
     if isinstance(records, list):
         result = [dict(record) for record in records if isinstance(record, dict)]
@@ -119,11 +127,13 @@ def _custom_repositories(entry: ConfigEntry) -> list[dict[str, Any]]:
     return []
 
 
-def _token_for(entry: ConfigEntry, connection: dict[str, Any]) -> str:
+def _token_for(entry: ConfigEntry | None, connection: dict[str, Any]) -> str:
     """Use an active repository token override or global Joulina Apps key."""
     override = str(connection.get(CONF_TOKEN) or "").strip()
     if override:
         return override
+    if entry is None:
+        return ""
     if _token_days_left(str(entry.data.get(CONF_TOKEN_EXPIRES_AT) or "")) == 0:
         return ""
     return str(entry.data.get(CONF_TOKEN) or "").strip()
@@ -145,13 +155,26 @@ def _token_days_left(value: str) -> int | None:
     return max(0, (expiry - date.today()).days)
 
 
-def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
+def _register_services(hass: HomeAssistant) -> None:
     """Register the safe, admin-only Joulina catalog API."""
 
+    async def _ensure_entry() -> ConfigEntry:
+        entry = _store_entry(hass)
+        if entry is not None:
+            return entry
+        await hass.config_entries.flow.async_init(
+            DOMAIN, context={"source": "user"}, data={}
+        )
+        entry = _store_entry(hass)
+        if entry is None:
+            raise HomeAssistantError("Unable to initialize Joulina Apps")
+        return entry
+
     async def _get_store(call: ServiceCall) -> dict[str, Any]:
+        entry = _store_entry(hass)
         custom = _custom_repositories(entry)
-        global_token_configured = bool(entry.data.get(CONF_TOKEN))
-        expires_at = str(entry.data.get(CONF_TOKEN_EXPIRES_AT) or "")
+        global_token_configured = bool(entry and entry.data.get(CONF_TOKEN))
+        expires_at = str(entry.data.get(CONF_TOKEN_EXPIRES_AT) or "") if entry else ""
         days_left = _token_days_left(expires_at)
         apps: list[dict[str, Any]] = []
 
@@ -189,7 +212,7 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
     async def _append_app(
         apps: list[dict[str, Any]],
         connection: dict[str, Any],
-        config_entry: ConfigEntry,
+        config_entry: ConfigEntry | None,
         *,
         official: bool,
     ) -> None:
@@ -236,6 +259,11 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
         )
 
     async def _save_token(call: ServiceCall) -> dict[str, Any]:
+        entry = _store_entry(hass)
+        if call.data.get("clear_token") and entry is None:
+            return {"success": True, "token_configured": False, "expires_at": None}
+        if entry is None:
+            entry = await _ensure_entry()
         data = dict(entry.data)
         if call.data.get("clear_token"):
             data.pop(CONF_TOKEN, None)
@@ -266,6 +294,7 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
         repository = call.data[CONF_REPOSITORY].strip().strip("/")
         if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) is None:
             raise HomeAssistantError("Use the owner/repository format")
+        entry = await _ensure_entry()
         repositories = _custom_repositories(entry)
         existing = next(
             (item for item in repositories if item.get(CONF_REPOSITORY) == repository),
@@ -290,6 +319,9 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
     async def _remove_connection(call: ServiceCall) -> dict[str, Any]:
         repository = call.data[CONF_REPOSITORY].strip().strip("/")
+        entry = _store_entry(hass)
+        if entry is None:
+            return {"success": True, "repository": repository}
         repositories = [
             item
             for item in _custom_repositories(entry)
@@ -302,6 +334,7 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
     async def _install_app(call: ServiceCall) -> dict[str, Any]:
         repository = call.data[CONF_REPOSITORY].strip().strip("/")
+        entry = _store_entry(hass)
         connection = next(
             (
                 dict(app)
