@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.5
+
+- Route noVNC WebSocket connections through the authenticated Joulina browser proxy path.
+
 ## 1.7.4
 
 - Start browser runtime processes sequentially and report the exact failing process.
