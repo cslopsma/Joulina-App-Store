@@ -186,6 +186,19 @@ class BrowserRuntime:
             self.module_key = key
             self.state = "running"
 
+    def failure_message(self) -> str | None:
+        for process in self.processes:
+            if process.poll() is None:
+                continue
+            label = self.process_labels.get(process, "browser process")
+            log_path = self.process_logs.get(process)
+            output = ""
+            if log_path and log_path.is_file():
+                output = log_path.read_text(encoding="utf-8", errors="replace")[-800:].strip()
+            detail = f" ({output})" if output else ""
+            return f"{label} exited with code {process.returncode}{detail}"
+        return None
+
     def _cleanup_temporary_runtime(self, owner: str, module_id: str) -> None:
         runtime = RUNTIME_ROOT / owner / module_id
         for path in (runtime / "chrome-profile", runtime / "pip-cache", Path("/tmp/runtime-root")):
@@ -309,6 +322,10 @@ def _record_start_error(task: asyncio.Task[None]) -> None:
 
 
 async def browser_health(_request: web.Request) -> web.Response:
+    if runtime.state == "running" and (failure := runtime.failure_message()):
+        runtime._stop_sync()
+        runtime.state = "error"
+        runtime.error = failure
     return web.json_response(
         {
             "state": runtime.state,
@@ -336,7 +353,7 @@ async def proxy_websocket(request: web.Request) -> web.StreamResponse:
     ws_server = web.WebSocketResponse()
     await ws_server.prepare(request)
     async with ClientSession() as session, session.ws_connect(
-        f"ws://127.0.0.1:{VNC_PORT}/websockify",
+        f"ws://127.0.0.1:{VNC_PORT}/",
         protocols=request.headers.getall("Sec-WebSocket-Protocol", []),
     ) as ws_client:
         async def client_to_server() -> None:

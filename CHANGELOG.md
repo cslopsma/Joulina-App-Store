@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.8
+
+- Connect noVNC to websockify's root WebSocket endpoint.
+- Report exact runtime process failures through browser health.
+
 ## 1.7.7
 
 - Allow repeated browser start requests while the same module is still launching.
