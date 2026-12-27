@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.2
+
+- Enforce a 90-second deadline for app-owned browser module startup.
+- Show an explicit startup error in the browser and clean temporary profiles/X11 state.
+
 ## 1.7.1
 
 - Return the browser loading page immediately and poll health instead of blocking the click.

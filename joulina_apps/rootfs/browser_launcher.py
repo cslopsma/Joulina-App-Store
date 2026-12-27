@@ -19,6 +19,7 @@ from aiohttp import ClientSession, WSMsgType, web
 LISTEN_PORT = 8099
 VNC_PORT = 8091
 IDLE_SECONDS = 15 * 60
+STARTUP_TIMEOUT_SECONDS = 90
 COMPONENTS = Path("/config/custom_components")
 RUNTIME_ROOT = Path("/data/joulina_modules")
 NOVNC_ROOT = Path("/usr/share/novnc")
@@ -118,8 +119,9 @@ class BrowserRuntime:
             self.state = "starting"
             self.error = None
             self._cleanup_temporary_runtime(owner, module_id)
-            source, python, entrypoint = await asyncio.to_thread(
-                self._prepare, owner, module_id
+            source, python, entrypoint = await asyncio.wait_for(
+                asyncio.to_thread(self._prepare, owner, module_id),
+                timeout=STARTUP_TIMEOUT_SECONDS,
             )
             env = os.environ.copy()
             env.update(
@@ -224,6 +226,8 @@ def request_module(request: web.Request) -> tuple[str, str]:
 
 async def start_browser(request: web.Request) -> web.StreamResponse:
     owner, module_id = request_module(request)
+    if runtime.start_task and not runtime.start_task.done():
+        raise web.HTTPConflict(text="Er wordt al een browser gestart")
     if not runtime.start_task or runtime.start_task.done():
         runtime.start_task = asyncio.create_task(
             runtime.ensure_started(owner, module_id)
@@ -246,7 +250,12 @@ async function poll() {{
     if (data.state === 'running') {{
       location.replace('vnc.html?autoconnect=true&resize=scale&reconnect=true&path=websockify');
     }}
-    else if (data.state === 'error') clearInterval(timer);
+    if (data.state === 'error') {{
+      clearInterval(timer);
+      document.body.innerHTML = '<h1>Google Auth kon niet starten</h1><p>' +
+        (data.message || 'Onbekende fout') +
+        '</p><p>Sluit dit tabblad en controleer het Joulina Apps-logboek.</p>';
+    }}
   }} catch (error) {{ status.textContent = 'Wachten op Core…'; }}
 }}
 const timer = setInterval(poll, 800); poll();
@@ -257,9 +266,14 @@ const timer = setInterval(poll, 800); poll();
 def _record_start_error(task: asyncio.Task[None]) -> None:
     try:
         task.result()
+    except TimeoutError:
+        runtime.state = "error"
+        runtime.error = "Browser voorbereiden duurde langer dan 90 seconden"
+        runtime._stop_sync()
     except Exception as err:  # noqa: BLE001
         runtime.state = "error"
         runtime.error = str(err)
+        runtime._stop_sync()
 
 
 async def browser_health(_request: web.Request) -> web.Response:
