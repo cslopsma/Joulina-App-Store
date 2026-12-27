@@ -23,7 +23,7 @@ This repository contains no tracker logic, Google authentication code, account k
 6. Enter the GitHub read-only **Contents** key once in **Toegang**.
 7. Install official or custom Joulina apps there.
 
-The add-on is a stable bootstrap. It checks the public `joulina-apps.zip` and its SHA-256 checksum at startup and every six hours, falling back to the embedded copy when the network is unavailable. Store updates require a Home Assistant restart only when the verified archive actually changed. Add-on updates are needed only for container, permission, or bootstrap changes.
+The add-on is updated through Home Assistant Apps whenever the Joulina Store changes. Supervisor shows the same version for the add-on and embedded Store. Installed Joulina apps, such as Tracking, are installed and updated from inside the Joulina Store panel.
 
 For systems without the Home Assistant Apps/Supervisor runtime, `joulina-apps.zip` remains a manual bootstrap fallback.
 

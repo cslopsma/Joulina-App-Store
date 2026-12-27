@@ -1,7 +1,7 @@
 name: Joulina Apps
-version: "1.0.8"
+version: "1.5.7"
 slug: joulina_apps
-description: Stable bootstrap for the self-updating Joulina app ecosystem in Home Assistant.
+description: Install and manage the Joulina app ecosystem from Home Assistant Apps.
 url: https://github.com/cslopsma/Joulina-App-Store
 arch:
   - amd64

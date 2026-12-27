@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.7
+
+- Restore the normal Home Assistant Apps update flow for Joulina Apps Store.
+- Use one version for the add-on and embedded Store.
+- Keep individual Joulina app installs and updates inside the Store panel.
+
 ## 1.5.6
 
 - Show the self-updating Store component version in the Joulina panel.
