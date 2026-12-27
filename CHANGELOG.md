@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.6 bootstrap / 1.4.6 Store
+
+- Keep the native add-on as a stable bootstrap instead of rebuilding it for catalog updates.
+- Download and SHA-256 verify Store updates from the public repository at startup and every six hours.
+- Restart Home Assistant only when a verified Store archive changed, and retain the installed copy during network failures.
+- Install Tracker directly without requiring the optional private Google Auth add-on repository.
+
 ## 1.4.3
 
 - Publish the public repository as a native Home Assistant Apps repository.

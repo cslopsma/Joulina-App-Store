@@ -1,6 +1,8 @@
 ARG BUILD_FROM=ghcr.io/home-assistant/amd64-base:3.21
 FROM ${BUILD_FROM}
 
+RUN apk add --no-cache curl unzip
+
 COPY rootfs/bootstrap /bootstrap
 COPY rootfs/run.sh /run.sh
 RUN chmod a+x /run.sh

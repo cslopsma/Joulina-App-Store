@@ -3,15 +3,73 @@ set -euo pipefail
 
 TARGET="/config/custom_components/joulina_app_store"
 CONFIGURATION="/config/configuration.yaml"
+REMOTE_BASE="https://raw.githubusercontent.com/cslopsma/Joulina-App-Store/main"
+SOURCE_MARKER="$TARGET/.bootstrap_sha256"
 mkdir -p "/config/custom_components"
 
+activate_component() {
+    local source_dir="$1"
+    local source_hash="${2:-}"
+
+    rm -rf "$TARGET"
+    mkdir -p "$TARGET"
+    cp -a "$source_dir/." "$TARGET/"
+    if [ -n "$source_hash" ]; then
+        printf '%s\n' "$source_hash" > "$SOURCE_MARKER"
+    else
+        rm -f "$SOURCE_MARKER"
+    fi
+}
+
+install_remote_component() {
+    local workdir archive checksum expected actual
+    workdir="$(mktemp -d)"
+    archive="$workdir/joulina-apps.zip"
+    checksum="$workdir/SHA256SUMS"
+
+    if ! curl --fail --silent --show-error --location --retry 2 \
+        "$REMOTE_BASE/joulina-apps.zip" --output "$archive" \
+        || ! curl --fail --silent --show-error --location --retry 2 \
+        "$REMOTE_BASE/SHA256SUMS" --output "$checksum"; then
+        bashio::log.warning "Joulina Apps update could not be downloaded; using the installed component."
+        rm -rf "$workdir"
+        return 1
+    fi
+
+    expected="$(awk '$2 == "joulina-apps.zip" {print $1; exit}' "$checksum")"
+    actual="$(sha256sum "$archive" | awk '{print $1}')"
+    if [ -z "$expected" ] || [ "$actual" != "$expected" ]; then
+        bashio::log.warning "Joulina Apps update checksum did not match; ignoring it."
+        rm -rf "$workdir"
+        return 1
+    fi
+    if [ -f "$SOURCE_MARKER" ] && [ "$(cat "$SOURCE_MARKER")" = "$actual" ]; then
+        rm -rf "$workdir"
+        return 1
+    fi
+    if ! unzip -q "$archive" -d "$workdir/extracted" \
+        || [ ! -f "$workdir/extracted/joulina_app_store/manifest.json" ] \
+        || ! grep -q '"domain"[[:space:]]*:[[:space:]]*"joulina_app_store"' \
+            "$workdir/extracted/joulina_app_store/manifest.json"; then
+        bashio::log.warning "Joulina Apps update archive is invalid; ignoring it."
+        rm -rf "$workdir"
+        return 1
+    fi
+
+    activate_component "$workdir/extracted/joulina_app_store" "$actual"
+    rm -rf "$workdir"
+    return 0
+}
+
 changed=0
-if [ ! -f "$TARGET/manifest.json" ] || ! cmp -s /bootstrap/joulina_app_store/manifest.json "$TARGET/manifest.json"; then
+if ! install_remote_component; then
+    if [ ! -f "$TARGET/manifest.json" ]; then
+        activate_component "/bootstrap/joulina_app_store"
+        changed=1
+    fi
+else
     changed=1
 fi
-
-rm -rf "$TARGET"
-cp -a /bootstrap/joulina_app_store "$TARGET"
 
 if [ -f "$CONFIGURATION" ] && ! grep -Eq '^[[:space:]]*joulina_app_store:[[:space:]]*($|#)' "$CONFIGURATION"; then
     printf '\n# Managed by the Joulina Apps add-on\njoulina_app_store:\n' >> "$CONFIGURATION"
@@ -21,13 +79,20 @@ elif [ ! -f "$CONFIGURATION" ]; then
     changed=1
 fi
 
-if [ "$changed" -eq 1 ]; then
-    bashio::log.info "Joulina Apps component installed. Restarting Home Assistant once."
-    bashio::core.restart
-fi
+restart_if_changed() {
+    if [ "$changed" -eq 1 ]; then
+        bashio::log.info "Joulina Apps Store updated. Restarting Home Assistant once."
+        bashio::core.restart
+        changed=0
+    fi
+}
 
-bashio::log.info "Joulina Apps is ready. Open it from the Home Assistant Apps panel or sidebar."
+restart_if_changed
+bashio::log.info "Joulina Apps is ready. The Store checks for safe public updates automatically."
 while true; do
-    bashio::log.info "Joulina Apps bootstrap is active; managed apps are handled by the Joulina panel."
-    sleep 3600
+    sleep 21600
+    if install_remote_component; then
+        changed=1
+        restart_if_changed
+    fi
 done

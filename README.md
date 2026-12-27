@@ -19,7 +19,9 @@ This repository contains no tracker logic, Google authentication code, account k
 4. The add-on places the Joulina Apps integration under `/config/custom_components` and restarts Home Assistant once.
 5. Open **Joulina Apps** from the Home Assistant sidebar or Apps panel.
 6. Enter the GitHub read-only **Contents** key once in **Toegang**.
-7. Install official or custom Joulina apps there; required helpers are installed and started automatically.
+7. Install official or custom Joulina apps there.
+
+The add-on is a stable bootstrap. It checks the public `joulina-apps.zip` and its SHA-256 checksum at startup and every six hours, falling back to the embedded copy when the network is unavailable. Store updates require a Home Assistant restart only when the verified archive actually changed. Add-on updates are needed only for container, permission, or bootstrap changes.
 
 For systems without the Home Assistant Apps/Supervisor runtime, `joulina-apps.zip` remains a manual bootstrap fallback.
 
