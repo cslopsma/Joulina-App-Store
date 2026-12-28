@@ -36,6 +36,33 @@ def test_failed_auth_preserves_chromium_profile(tmp_path, monkeypatch) -> None:
     assert marker.is_file()
 
 
+def test_module_signature_changes_with_entrypoint(tmp_path, monkeypatch) -> None:
+    component = tmp_path / "joulina_tracking"
+    module_dir = component / "joulina_modules" / "google_auth"
+    module_dir.mkdir(parents=True)
+    entrypoint = module_dir / "auth_bridge.py"
+    entrypoint.write_text("print('v1')\n")
+    requirements = module_dir / "requirements.txt"
+    requirements.write_text("aiohttp>=3.11\n")
+    (component / "manifest.json").write_text(json.dumps({
+        "domain": "joulina_tracking",
+        "joulina": {"modules": [{
+            "id": "google_auth",
+            "entrypoint": "joulina_modules/google_auth/auth_bridge.py",
+            "requirements": "joulina_modules/google_auth/requirements.txt",
+            "autostart": False,
+        }]},
+    }))
+    monkeypatch.setattr(MODULE, "COMPONENTS", tmp_path)
+    runtime = MODULE.BrowserRuntime()
+
+    before = runtime._module_signature("joulina_tracking", "google_auth")
+    entrypoint.write_text("print('v2')\n")
+    after = runtime._module_signature("joulina_tracking", "google_auth")
+
+    assert before != after
+
+
 def test_completed_auth_removes_chromium_profile(tmp_path, monkeypatch) -> None:
     runtime = tmp_path / "joulina_tracking" / "google_auth"
     profile = runtime / "chrome-profile"

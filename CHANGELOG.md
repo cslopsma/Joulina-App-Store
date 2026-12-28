@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.13
+
+- Reload browser module processes automatically when installed app code changes, while preserving the Chromium profile after technical failures.
+
 ## 1.7.12
 
 - Preserve the local browser profile after failed module completion and clear it after successful auth completion.

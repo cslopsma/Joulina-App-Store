@@ -38,6 +38,7 @@ class BrowserRuntime:
         self.process_labels: dict[subprocess.Popen[bytes], str] = {}
         self.process_logs: dict[subprocess.Popen[bytes], Path] = {}
         self.module_key: str | None = None
+        self.module_signature: str | None = None
         self.last_activity = 0.0
         self.state = "idle"
         self.error: str | None = None
@@ -72,6 +73,16 @@ class BrowserRuntime:
         if base.resolve() not in path.parents and path != base.resolve():
             raise ValueError("unsafe module path")
         return path
+
+    def _module_signature(self, owner: str, module_id: str) -> str:
+        component, spec = self._module_spec(owner, module_id)
+        digest = hashlib.sha256((component / "manifest.json").read_bytes())
+        entrypoint = self._safe_path(component, str(spec.get("entrypoint") or ""))
+        digest.update(entrypoint.read_bytes())
+        if requirements := spec.get("requirements"):
+            requirement_path = self._safe_path(component, str(requirements))
+            digest.update(requirement_path.read_bytes())
+        return digest.hexdigest()
 
     def _prepare(self, owner: str, module_id: str) -> tuple[Path, Path, Path]:
         source, spec = self._module_spec(owner, module_id)
@@ -114,13 +125,18 @@ class BrowserRuntime:
     async def ensure_started(self, owner: str, module_id: str) -> None:
         self.touch()
         key = f"{owner}.{module_id}"
+        signature = self._module_signature(owner, module_id)
         async with self.start_lock:
-            if self.module_key == key and self.processes and all(
-                process.poll() is None for process in self.processes
+            if (
+                self.module_key == key
+                and self.module_signature == signature
+                and self.processes
+                and all(process.poll() is None for process in self.processes)
             ):
                 return
             self._stop_sync()
             self.module_key = key
+            self.module_signature = signature
             self.state = "starting"
             self.error = None
             self.message = "Beveiligde browser starten..."
@@ -302,6 +318,7 @@ class BrowserRuntime:
         self.process_logs.clear()
         stopped_key = self.module_key
         self.module_key = None
+        self.module_signature = None
         self.state = "idle"
         if stopped_key:
             owner, module_id = stopped_key.split(".", 1)
