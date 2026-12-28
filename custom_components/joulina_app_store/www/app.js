@@ -5,6 +5,7 @@ class JoulinaAppStore extends HTMLElement {
     this.state = { loading: true, busy: false, apps: [], repositories: [], auth: {}, capabilities: {}, capability_grants: [], core_modules: [] };
     this._showAdminActions = false;
     this._error = "";
+    this._loadSequence = 0;
     this._accessDraft = {token: "", expires_at: ""};
   }
 
@@ -29,10 +30,12 @@ class JoulinaAppStore extends HTMLElement {
   }
 
   async load({ quiet = false, refresh = false } = {}) {
-    if (!quiet) this.loading = true;
+    const sequence = ++this._loadSequence;
+    if (!quiet && !this._loaded) this.loading = true;
     this.render();
     try {
       const store = await this.call("get_store", {refresh});
+      if (sequence !== this._loadSequence) return;
       store.addons = await this.loadAddonStatus(store.addons || []);
       const catalogAddonStatus = await this.loadAddonStatus(
         (store.apps || []).filter((app) => app.runtime === "home_assistant_addon")
@@ -59,20 +62,28 @@ class JoulinaAppStore extends HTMLElement {
       this._accessDraft.expires_at ||= String(store.auth?.expires_at || "");
       this._loaded = true;
     } catch (error) {
-      this.state = {
-        loading: false,
-        busy: false,
-        apps: [],
-        repositories: [],
-        auth: { connected: false, token_configured: false },
-        capabilities: {},
-        capability_grants: [],
-        core_modules: [],
-      };
-      this._error = error?.message || String(error);
+      if (sequence !== this._loadSequence) return;
+      if (this._loaded) {
+        this.state = { ...this.state, loading: false };
+        this._error = `Vernieuwen tijdelijk mislukt: ${error?.message || String(error)}`;
+      } else {
+        this.state = {
+          loading: false,
+          busy: false,
+          apps: [],
+          repositories: [],
+          auth: { connected: false, token_configured: false },
+          capabilities: {},
+          capability_grants: [],
+          core_modules: [],
+        };
+        this._error = error?.message || String(error);
+      }
     } finally {
-      this.loading = false;
-      this.render();
+      if (sequence === this._loadSequence) {
+        this.loading = false;
+        this.render();
+      }
     }
   }
 
@@ -529,11 +540,13 @@ class JoulinaAppStore extends HTMLElement {
         .confirm-options small { color:var(--secondary-text-color); line-height:1.4; }
         .confirm-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:24px; }
         .confirm-actions .primary.danger { background:var(--error-color,#c83d3d); border-color:var(--error-color,#c83d3d); color:#fff; }
+        .toast { position:fixed; right:24px; bottom:24px; z-index:1200; display:flex; align-items:center; gap:9px; padding:12px 16px; border-radius:4px; background:#087f8c; color:#fff; box-shadow:0 10px 30px rgba(0,0,0,.3); font-size:13px; font-weight:700; }
         .loading { min-height:360px; display:grid; place-items:center; color:var(--secondary-text-color); }
         @media(max-width:760px) { .shell { grid-template-columns:1fr; } aside { position:static; height:auto; padding:18px 20px 12px; border-right:0; border-bottom:1px solid var(--divider-color); } .brand { margin:0 0 14px; } nav { grid-template-columns:repeat(4,minmax(0,1fr)); } nav button { justify-content:center; padding-inline:8px; } .secure-note { display:none; } .topbar { height:56px; } .content { padding-top:30px; } h1 { font-size:28px; } .page-heading { align-items:flex-start; flex-direction:column; } .page-tools { width:100%; justify-content:space-between; } .app-row { align-items:stretch; flex-direction:column; } .app-actions { align-self:flex-start; flex-wrap:wrap; } .form-section,.repository-form { grid-template-columns:1fr; gap:18px; } .section-title,.repository-row { align-items:flex-start; flex-direction:column; } .repository-actions { width:100%; justify-content:space-between; } }
         @media(max-width:520px) { .app-identity { grid-template-columns:64px 1fr; gap:16px; } .app-mark { width:64px; height:64px; } .app-mark span { font-size:30px; } .metadata { display:grid; gap:7px; } .banner { align-items:stretch; flex-direction:column; } .form-actions { flex-direction:column-reverse; } .form-actions .primary { width:100%; } }
       </style>
       <div class="shell">
+        ${this._toast ? `<div class="toast" role="status"><ha-icon icon="mdi:check-circle-outline"></ha-icon>${this.escape(this._toast)}</div>` : ""}
         <aside>
           <div class="brand"><img class="brand-mark" src="/joulina_app_store/core-ui/brand/icon.png" alt="" aria-hidden="true"><div><strong>Joulina</strong><span>Apps</span></div></div>
           <nav>
@@ -952,15 +965,14 @@ class JoulinaAppStore extends HTMLElement {
         const result = await this.call("install_app", { repository });
         this.state.restart_required = result.restart_required;
         if (result.restart_required) this._restartReason = "De geïnstalleerde legacy-adapter moet opnieuw worden geladen.";
-        this._activeProgress[repository] = {
-          phase: "complete",
-          label: result.activation_pending ? "Installatie gereed; herstart vereist" : "Installatie gereed",
-          percent: 100,
-          downloaded: this._activeProgress[repository]?.total || 0,
-          total: this._activeProgress[repository]?.total || 0,
-          running: false,
-        };
+        else this._restartReason = "";
+        this._toast = "Installatie afgerond";
         this._error = "";
+        clearTimeout(this._toastTimer);
+        this._toastTimer = setTimeout(() => {
+          this._toast = "";
+          this.render();
+        }, 3500);
       } catch (error) {
         this._error = error?.message || String(error);
       } finally {

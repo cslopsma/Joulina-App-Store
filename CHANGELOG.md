@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.47
+
+- Prevent completed install progress from remaining on screen by removing terminal records and showing a short-lived completion toast.
+- Keep the last valid app/token state during background refresh failures and ignore stale out-of-order refresh responses.
+
 ## 1.7.46
 
 - Use one live legacy lifecycle helper for first install, adapter updates, and rollback without re-running component-global panel/view registration.

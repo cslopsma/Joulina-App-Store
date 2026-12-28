@@ -674,6 +674,17 @@ def _register_services(hass: HomeAssistant) -> None:
             raise HomeAssistantError("Unable to initialize Joulina Apps")
         return entry
 
+    def _active_install_progress() -> dict[str, dict[str, Any]]:
+        progress = hass.data.get("joulina_app_store_install_progress", {})
+        active = {}
+        for repository, record in list(progress.items()):
+            if record.get("phase") in ("complete", "error") and not record.get("running"):
+                clear_install_progress(hass, repository)
+                continue
+            if isinstance(record, dict):
+                active[repository] = dict(record)
+        return active
+
     async def _get_install_progress(call: ServiceCall) -> dict[str, Any]:
         repository = str(call.data[CONF_REPOSITORY] or "").strip()
         progress = hass.data.get("joulina_app_store_install_progress", {})
@@ -931,9 +942,7 @@ def _register_services(hass: HomeAssistant) -> None:
             "capabilities": capability_registry,
             "capability_grants": sorted(grants),
             "core_modules": core_modules,
-            "install_progress": dict(
-                hass.data.get("joulina_app_store_install_progress", {})
-            ),
+            "install_progress": _active_install_progress(),
             "restart_required": bool(hass.data.get(DATA_RESTART_REQUIRED, False)),
             "apps": apps,
         }
