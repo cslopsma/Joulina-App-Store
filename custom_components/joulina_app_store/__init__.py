@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import importlib
 import json
 import re
 import shutil
@@ -1180,6 +1181,8 @@ def _register_services(hass: HomeAssistant) -> None:
     ) -> dict[str, Any]:
         """Install one validated connection and retain discovered contract metadata."""
         repository = str(connection.get(CONF_REPOSITORY) or "").strip().strip("/")
+        domain = str(connection.get("domain") or "") or None
+        first_install = await _installed_version(hass, domain) == "0.0.0"
         token = _token_for(entry, connection)
         if not token:
             raise HomeAssistantError(
@@ -1210,6 +1213,7 @@ def _register_services(hass: HomeAssistant) -> None:
         )
         auto_configured = False
         activation_pending = False
+        restart_required = result.restart_required
         if result.core_runtime:
             for stale_entry in hass.config_entries.async_entries(result.domain):
                 await hass.config_entries.async_remove(stale_entry.entry_id)
@@ -1222,7 +1226,23 @@ def _register_services(hass: HomeAssistant) -> None:
             if manifest:
                 await _register_runtime_panel(hass, manifest)
         elif result.contract and result.contract.get("auto_config") is True:
-            if result.domain in hass.config.components:
+            if first_install and result.domain not in hass.config.components:
+                from homeassistant.loader import async_clear_custom_components_cache
+                from homeassistant.setup import async_setup_component
+
+                try:
+                    async_clear_custom_components_cache(hass)
+                    importlib.invalidate_caches()
+                    loaded = await async_setup_component(hass, result.domain, {})
+                    if loaded:
+                        auto_configured = await _auto_configure_domain(hass, result.domain)
+                        activation_pending = not auto_configured
+                        restart_required = False
+                    else:
+                        activation_pending = True
+                except Exception:  # noqa: BLE001 - restart remains the safe fallback
+                    activation_pending = True
+            elif result.domain in hass.config.components:
                 auto_configured = await _auto_configure_domain(hass, result.domain)
             else:
                 activation_pending = True
@@ -1234,7 +1254,7 @@ def _register_services(hass: HomeAssistant) -> None:
             "activation_pending": activation_pending,
             "core_runtime": result.core_runtime,
             "backup": str(result.backup_path) if result.backup_path else None,
-            "restart_required": result.restart_required,
+            "restart_required": restart_required,
         }
 
     async def _call_runtime_module(call: ServiceCall) -> dict[str, Any]:

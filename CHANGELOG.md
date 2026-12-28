@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.38
+
+- Load newly installed legacy Home Assistant apps in the running process through Home Assistant's dependency-aware component setup, avoiding a first-install restart when live activation succeeds.
+- Keep restart only as a fallback for integrations that cannot be loaded safely at runtime.
+
 ## 1.7.37
 
 - Treat `joulina_addon` packages as fully Core-owned so install, update, rollback, and uninstall require no Home Assistant restart.
