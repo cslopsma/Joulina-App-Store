@@ -147,6 +147,55 @@ def test_gateway_token_is_persisted(tmp_path) -> None:
     assert MODULE.GATEWAY_TOKEN_PATH.read_text() == first
 
 
+def test_call_module_starts_missing_runtime_on_demand(tmp_path, monkeypatch) -> None:
+    module_file = tmp_path / "module.py"
+    module_file.write_text(
+        "import json, sys\n"
+        "for line in sys.stdin:\n"
+        "    print(json.dumps({'ok': True, 'paired': True}), flush=True)\n"
+    )
+    source = tmp_path
+    spec = {
+        "owner": "joulina_chromium_bridge",
+        "id": "bridge",
+        "entrypoint": "module.py",
+    }
+    monkeypatch.setattr(MODULE, "discover", lambda: {"joulina_chromium_bridge.bridge": (source, spec)})
+    monkeypatch.setattr(
+        MODULE,
+        "start_module",
+        lambda source, declared, digest: MODULE.RunningModule(
+            key="joulina_chromium_bridge.bridge",
+            source=source,
+            fingerprint=digest,
+            process=subprocess.Popen(
+                [sys.executable, str(module_file)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                text=True,
+            ),
+            python=Path(sys.executable),
+            entrypoint=module_file,
+            spec=declared,
+        ),
+    )
+    running = {}
+    try:
+        result = MODULE.call_module(
+            running,
+            "joulina_chromium_bridge",
+            "bridge",
+            "consume_pairing",
+            {"token": "test"},
+        )
+        assert result["paired"] is True
+        assert "joulina_chromium_bridge.bridge" in running
+    finally:
+        for module in running.values():
+            module.process.terminate()
+            module.process.wait(timeout=5)
+
+
 def test_call_module_uses_json_rpc_stdio(tmp_path) -> None:
     module_file = tmp_path / "module.py"
     module_file.write_text(

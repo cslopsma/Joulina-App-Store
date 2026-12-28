@@ -260,8 +260,6 @@ def call_module(
                 if discovered is None:
                     raise RuntimeError("Runtime module is not installed")
                 source, spec = discovered
-                if spec.get("autostart", True) is not False:
-                    raise RuntimeError("Runtime module is starting")
                 if module:
                     stop_module(module)
                 module = start_module(source, spec, fingerprint(source, spec))

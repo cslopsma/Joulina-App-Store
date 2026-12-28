@@ -140,21 +140,39 @@ class JoulinaRuntimePairView(HomeAssistantView):
     ) -> web.Response:
         try:
             payload = await request.json()
-            await _call_runtime_module_request(
+            heartbeat = str(payload.get("action") or "") == "heartbeat"
+            operation = "heartbeat_pairing" if heartbeat else "consume_pairing"
+            result = await _call_runtime_module_request(
                 self.hass,
                 owner,
                 module_id,
-                "consume_pairing",
-                {"token": str(payload.get("token") or "")},
+                operation,
+                {
+                    "token": str(payload.get("token") or ""),
+                    "pairing_id": str(payload.get("pairing_id") or ""),
+                    "origin": str(payload.get("origin") or ""),
+                    "extension_version": str(payload.get("extension_version") or ""),
+                },
             )
-        except (ValueError, HomeAssistantError):
+        except HomeAssistantError as err:
+            message = str(err)
+            invalid = "expired or invalid" in message.lower() or "pairing" in message.lower()
             return web.json_response(
-                {"error": "expired_or_invalid_pairing"},
+                {
+                    "error": "expired_or_invalid_pairing" if invalid else "bridge_runtime_unavailable",
+                    "message": "De koppelcode is verlopen of ongeldig." if invalid else f"Bridge-runtime is niet beschikbaar: {message}",
+                },
+                status=403 if invalid else 503,
+                headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"},
+            )
+        except ValueError:
+            return web.json_response(
+                {"error": "expired_or_invalid_pairing", "message": "De koppelcode is verlopen of ongeldig."},
                 status=403,
                 headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"},
             )
         return web.json_response(
-            {"paired": True},
+            {"paired": True, **({"pairing_id": result.get("pairing_id")} if result.get("pairing_id") else {})},
             headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"},
         )
 

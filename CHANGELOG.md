@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.56
+
+- Start missing runtime modules on the first gateway call so live add-on updates cannot leave pairing unavailable.
+- Distinguish invalid pairing codes from unavailable Bridge runtime and return persistent pairing IDs for verified live status.
+
 ## 1.7.55
 
 - Show persistent install/update errors in the Store and display refresh progress without hiding local apps.
