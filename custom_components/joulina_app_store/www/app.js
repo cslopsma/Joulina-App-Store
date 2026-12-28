@@ -34,6 +34,15 @@ class JoulinaAppStore extends HTMLElement {
     if (!quiet && !this._loaded) this.loading = true;
     this.render();
     try {
+      if (!this._loaded) {
+        const localStore = await this.call("get_store", {local_only: true});
+        if (sequence !== this._loadSequence) return;
+        this.state = {...localStore, loading: false, busy: false};
+        this._accessDraft.expires_at = String(localStore.auth?.expires_at || "");
+        this._loaded = true;
+        this.loading = false;
+        this.render();
+      }
       const store = await this.call("get_store", {refresh});
       if (sequence !== this._loadSequence) return;
       store.addons = await this.loadAddonStatus(store.addons || []);
@@ -236,7 +245,7 @@ class JoulinaAppStore extends HTMLElement {
         </div>
       </section>
       <div class="catalog-section"><div class="section-title"><h2>Joulina apps</h2><span>Private catalogus</span></div>
-        ${catalogError ? `<div class="notice"><strong>Private catalogus niet geladen</strong><p>${this.escape(catalogError)}</p><p>Controleer in <button class="link-button" data-action="access">Toegang</button> of de sleutel leestoegang heeft tot Joulina-Catalog.</p></div>` : ""}
+        ${this.state.catalog?.loading ? `<div class="notice"><strong>Private catalogus laden</strong><p>De GitHub-sleutel is al lokaal geladen. Apps worden zichtbaar zodra de catalogus is gecontroleerd.</p></div>` : catalogError ? `<div class="notice"><strong>Private catalogus niet geladen</strong><p>${this.escape(catalogError)}</p><p>Controleer in <button class="link-button" data-action="access">Toegang</button> of de sleutel leestoegang heeft tot Joulina-Catalog.</p></div>` : ""}
         <section class="catalog" aria-live="polite">${official.map((app) => this.appRow(app)).join("")}</section>
       </div>
       ${custom.length ? `<div class="catalog-section"><div class="section-title"><h2>Custom apps</h2><span>${custom.length} private repo${custom.length === 1 ? "" : "’s"}</span></div><section class="catalog">${custom.map((app) => this.appRow(app)).join("")}</section></div>` : ""}
@@ -325,7 +334,7 @@ class JoulinaAppStore extends HTMLElement {
     return `
       <section class="page-heading">
         <div><span class="eyebrow">Toegang</span><h1>GitHub en repositories</h1></div>
-        <span class="connection ${auth.connected ? "connected" : "disconnected"}"><i></i>${auth.expired ? "Sleutel verlopen" : auth.error ? "Geen catalogustoegang" : auth.connected ? (auth.days_left === null ? "Verbonden" : `${auth.days_left} dagen geldig`) : "Geen sleutel"}</span>
+        <span class="connection ${auth.connected ? "connected" : "disconnected"}"><i></i>${auth.expired ? "Sleutel verlopen" : auth.error ? "Geen catalogustoegang" : auth.checking ? (auth.days_left === null ? "Sleutel geladen" : `Sleutel geladen · ${auth.days_left} dagen geldig`) : auth.connected ? (auth.days_left === null ? "Verbonden" : `${auth.days_left} dagen geldig`) : "Geen sleutel"}</span>
       </section>
       <div class="access-actions">
         <button class="primary" data-action="get-key"><ha-icon icon="mdi:key-plus"></ha-icon> Sleutel ophalen</button>

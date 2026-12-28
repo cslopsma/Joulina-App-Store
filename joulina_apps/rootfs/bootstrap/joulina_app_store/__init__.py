@@ -756,6 +756,42 @@ def _register_services(hass: HomeAssistant) -> None:
         global_token_configured = bool(entry and entry.data.get(CONF_TOKEN))
         expires_at = str(entry.data.get(CONF_TOKEN_EXPIRES_AT) or "") if entry else ""
         days_left = _token_days_left(expires_at)
+        if call.data.get("local_only"):
+            configured_grants = (
+                entry.data.get(CONF_CAPABILITY_GRANTS, []) if entry else []
+            )
+            repositories = [
+                {
+                    "repository": connection[CONF_REPOSITORY],
+                    "token_configured": bool(connection.get(CONF_TOKEN)),
+                    "uses_global_token": not bool(connection.get(CONF_TOKEN)),
+                    "name": connection.get("name") or _app_name(connection[CONF_REPOSITORY]),
+                }
+                for connection in custom
+            ]
+            return {
+                "store_version": VERSION,
+                "auth": {
+                    "token_configured": global_token_configured,
+                    "connected": global_token_configured and days_left != 0,
+                    "checking": global_token_configured and days_left != 0,
+                    "expires_at": expires_at or None,
+                    "days_left": days_left,
+                    "expired": bool(expires_at) and days_left == 0,
+                    "error": None,
+                    "create_url": TOKEN_CREATE_URL,
+                    "request_url": ACCESS_REQUEST_URL,
+                },
+                "repositories": repositories,
+                "addons": [dict(addon) for addon in OFFICIAL_ADDONS],
+                "catalog": {"version": None, "private": True, "loading": True, "error": None},
+                "capabilities": {},
+                "capability_grants": sorted(str(item) for item in configured_grants),
+                "core_modules": await hass.async_add_executor_job(_core_modules_sync, hass),
+                "install_progress": _active_install_progress(),
+                "restart_required": bool(hass.data.get(DATA_RESTART_REQUIRED, False)),
+                "apps": [],
+            }
         catalog_version, official_apps, catalog_error = await _official_catalog(
             hass, entry, force=bool(call.data.get("refresh"))
         )
@@ -1561,7 +1597,12 @@ def _register_services(hass: HomeAssistant) -> None:
             DOMAIN,
             "get_store",
             _get_store,
-            schema=vol.Schema({vol.Optional("refresh", default=False): bool}),
+            schema=vol.Schema(
+                {
+                    vol.Optional("refresh", default=False): bool,
+                    vol.Optional("local_only", default=False): bool,
+                }
+            ),
             supports_response=SupportsResponse.ONLY,
         )
         async_register_admin_service(

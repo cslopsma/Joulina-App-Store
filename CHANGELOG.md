@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.50
+
+- Load the saved GitHub access key and local Store state immediately, then verify the private catalog asynchronously in the background.
+
 ## 1.7.49
 
 - Show each runtime module's owning product and purpose in Settings, explicitly distinguishing Core hosting from product-owned business logic.

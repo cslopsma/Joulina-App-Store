@@ -7,6 +7,11 @@ get_store:
       required: false
       selector:
         boolean:
+    local_only:
+      name: Load only local access state
+      required: false
+      selector:
+        boolean:
 save_access_key:
   name: Save global GitHub access key
   description: Save or clear the access key used for official and custom private apps.
