@@ -52,6 +52,7 @@ from .store import (
     RepositoryAccessError,
     UpdateError,
     clear_install_progress,
+    local_installed_apps_sync,
     normalize_version,
 )
 
@@ -305,6 +306,11 @@ def _installed_version_sync(hass: HomeAssistant, domain: str | None) -> str:
     """Read an installed Joulina app version outside the event loop."""
     manifest = _installed_manifest_sync(hass, domain)
     return str(manifest.get("version") or "0.0.0") if manifest else "0.0.0"
+
+
+def _local_installed_apps_sync(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Add live module status to the tested local manifest inventory."""
+    return local_installed_apps_sync(hass, _core_modules_sync(hass))
 
 
 async def _installed_version(hass: HomeAssistant, domain: str | None) -> str:
@@ -769,6 +775,9 @@ def _register_services(hass: HomeAssistant) -> None:
                 }
                 for connection in custom
             ]
+            local_apps = await hass.async_add_executor_job(
+                _local_installed_apps_sync, hass
+            )
             return {
                 "store_version": VERSION,
                 "auth": {
@@ -784,24 +793,37 @@ def _register_services(hass: HomeAssistant) -> None:
                 },
                 "repositories": repositories,
                 "addons": [dict(addon) for addon in OFFICIAL_ADDONS],
-                "catalog": {"version": None, "private": True, "loading": True, "error": None},
+                "catalog": {
+                    "version": None,
+                    "private": True,
+                    "loading": global_token_configured,
+                    "offline": not global_token_configured,
+                    "error": None,
+                },
                 "capabilities": {},
                 "capability_grants": sorted(str(item) for item in configured_grants),
                 "core_modules": await hass.async_add_executor_job(_core_modules_sync, hass),
                 "install_progress": _active_install_progress(),
                 "restart_required": bool(hass.data.get(DATA_RESTART_REQUIRED, False)),
-                "apps": [],
+                "apps": local_apps,
             }
         catalog_version, official_apps, catalog_error = await _official_catalog(
             hass, entry, force=bool(call.data.get("refresh"))
         )
         apps: list[dict[str, Any]] = []
 
+        local_apps = await hass.async_add_executor_job(
+            _local_installed_apps_sync, hass
+        )
         for official in official_apps:
             connection = dict(official)
             await _append_app(apps, connection, entry, official=True)
         for connection in custom:
             await _append_app(apps, connection, entry, official=False)
+        catalog_ids = {str(app.get("id")) for app in apps}
+        apps.extend(
+            app for app in local_apps if str(app.get("id")) not in catalog_ids
+        )
 
         configured_grants = (
             entry.data.get(CONF_CAPABILITY_GRANTS, []) if entry else []
@@ -973,6 +995,7 @@ def _register_services(hass: HomeAssistant) -> None:
             "catalog": {
                 "version": catalog_version or None,
                 "private": True,
+                "offline": bool(catalog_error),
                 "error": catalog_error,
             },
             "capabilities": capability_registry,

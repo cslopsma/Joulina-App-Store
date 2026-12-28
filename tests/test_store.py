@@ -48,6 +48,48 @@ verify_archive = STORE_MODULE.verify_archive
 REPOSITORY = "owner/private-repo"
 
 
+def test_local_inventory_does_not_require_catalog_or_key(tmp_path) -> None:
+    """Installed apps remain visible without catalog metadata or internet."""
+    core = tmp_path / "custom_components" / "joulina_app_store"
+    core.mkdir(parents=True)
+    (core / "manifest.json").write_text(
+        json.dumps({"domain": "joulina_app_store", "version": "9.9.9"}),
+        encoding="utf-8",
+    )
+    package = tmp_path / ".joulina_core" / "apps" / "joulina_demo"
+    package.mkdir(parents=True)
+    (package / "manifest.json").write_text(
+        json.dumps(
+            {
+                "domain": "joulina_demo",
+                "name": "Demo",
+                "version": "1.2.3",
+                "joulina": {
+                    "runtime": "joulina_addon",
+                    "panel": {"path": "demo", "asset": "demo.js"},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    apps = STORE_MODULE.local_installed_apps_sync(FakeHass(tmp_path))
+
+    assert apps == [
+        {
+            **apps[0],
+            "id": "joulina_demo",
+            "name": "Demo",
+            "category": "addon",
+            "installed": True,
+            "installed_version": "1.2.3",
+            "launch_path": "/demo",
+            "local_only": True,
+            "repository_access": "local",
+        }
+    ]
+
+
 def test_core_versions_are_synchronized() -> None:
     """Keep the add-on and both integration copies on one Core version."""
     root = Path(__file__).parents[1]

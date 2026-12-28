@@ -4,8 +4,7 @@ export const JOULINA_PRODUCT_THEME = `
 .joulina-shell { display:grid; grid-template-columns:240px minmax(0,1fr); min-height:100vh; }
 .joulina-rail { position:sticky; top:0; height:100vh; display:flex; flex-direction:column; padding:28px 20px; border-right:1px solid var(--divider-color); background:var(--card-background-color); }
 .joulina-brand { display:flex; align-items:center; gap:14px; min-width:0; margin:0 8px 22px; }
-.joulina-brand-mark { position:relative; width:48px; height:48px; flex:0 0 48px; display:grid; place-items:center; overflow:hidden; background:#087f8c; color:#fff; font-size:26px; font-weight:800; }
-.joulina-brand-mark:after { content:""; position:absolute; left:0; bottom:0; width:16px; height:3px; background:#ed6a5a; }
+.joulina-brand-mark { width:48px; height:48px; flex:0 0 48px; display:block; object-fit:contain; }
 .joulina-brand-copy { display:grid; gap:2px; min-width:0; }
 .joulina-brand-copy strong { font-size:15px; }
 .joulina-brand-copy span { color:var(--secondary-text-color); font-size:12px; }
@@ -46,6 +45,7 @@ export function joulinaProductShell({
   productName,
   productKind = "Joulina-product",
   backPath = "/joulina-app-store?view=apps",
+  showBack = true,
   productNavigation = "",
   productFooter = "",
   headerAside = "",
@@ -54,8 +54,8 @@ export function joulinaProductShell({
   return `<style>${JOULINA_PRODUCT_THEME}</style>
     <div class="joulina-shell">
       <aside class="joulina-rail">
-        <div class="joulina-brand"><div class="joulina-brand-mark">J</div><div class="joulina-brand-copy"><strong>Joulina</strong><span>Apps</span></div></div>
-        <button class="joulina-core-back" data-joulina-core-back data-back-path="${backPath}"><ha-icon icon="mdi:arrow-left"></ha-icon> Terug naar Joulina Core</button>
+        <div class="joulina-brand"><img class="joulina-brand-mark" src="/joulina_app_store/core-ui/brand/icon.png" alt="" aria-hidden="true"><div class="joulina-brand-copy"><strong>Joulina</strong><span>Apps</span></div></div>
+        ${showBack ? `<button class="joulina-core-back" data-joulina-core-back data-back-path="${backPath}"><ha-icon icon="mdi:arrow-left"></ha-icon> Terug naar Joulina Core</button>` : ""}
         <nav class="joulina-product-nav">${productNavigation}</nav>
         ${productFooter ? `<div class="joulina-rail-footer">${productFooter}</div>` : ""}
       </aside>
@@ -66,10 +66,20 @@ export function joulinaProductShell({
     </div>`;
 }
 
-export function bindJoulinaProductShell(host) {
-  host.querySelector("[data-joulina-core-back]")?.addEventListener("click", (event) => {
-    const path = event.currentTarget.dataset.backPath || "/joulina-app-store";
+export function navigateJoulina(path) {
+  const navigate = () => {
     history.pushState(null, "", path);
     window.dispatchEvent(new CustomEvent("location-changed", {detail: {replace: false}}));
+  };
+  if (document.startViewTransition) {
+    document.startViewTransition(navigate);
+  } else {
+    navigate();
+  }
+}
+
+export function bindJoulinaProductShell(host) {
+  host.querySelector("[data-joulina-core-back]")?.addEventListener("click", (event) => {
+    navigateJoulina(event.currentTarget.dataset.backPath || "/joulina-app-store");
   });
 }

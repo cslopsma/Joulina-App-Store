@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.54
+
+- Rebuild the Store on the shared Joulina product shell with identical branding and smooth navigation.
+- Discover and render installed products from local manifests without GitHub, a key, or internet; use catalog data only for enrichment and updates.
+- Restore non-secret Store state immediately after restart and present catalog access as an optional connection rather than a blocking error.
+
 ## 1.7.53
 
 - Add a shared Joulina product-shell template with consistent branding, navigation, responsive layout, and return-to-Core behavior.

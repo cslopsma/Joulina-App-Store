@@ -20,6 +20,87 @@ from .contracts import ContractError, contract_from_manifest
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
+def local_installed_apps_sync(
+    hass: HomeAssistant, core_modules: list[dict[str, Any]] | None = None
+) -> list[dict[str, Any]]:
+    """Inventory installed Joulina products without catalog or network access."""
+    roots = (
+        Path(hass.config.path(".joulina_core", "apps")),
+        Path(hass.config.path("custom_components")),
+    )
+    manifests: dict[str, dict[str, Any]] = {}
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for manifest_path in root.glob("joulina_*/manifest.json"):
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(manifest, dict):
+                continue
+            domain = str(manifest.get("domain") or manifest_path.parent.name).strip()
+            if domain == "joulina_app_store":
+                continue
+            manifests.setdefault(domain, manifest)
+
+    apps = []
+    modules = core_modules or []
+    for domain, manifest in manifests.items():
+        contract = manifest.get("joulina") if isinstance(manifest.get("joulina"), dict) else {}
+        runtime = str(contract.get("runtime") or "home_assistant")
+        category = str(manifest.get("category") or contract.get("category") or (
+            "addon" if runtime == "joulina_addon" else "app"
+        ))
+        panel = contract.get("panel") if isinstance(contract.get("panel"), dict) else {}
+        launch_path = str(
+            manifest.get("launch_path")
+            or contract.get("launch_path")
+            or (f"/{str(panel.get('path')).strip('/')}" if panel.get("path") else (
+                "/joulina" if domain == "joulina_tracking" else ""
+            ))
+        )
+        fallback_name = domain.removeprefix("joulina_").replace("_", " ").title()
+        apps.append(
+            {
+                "id": domain,
+                "name": str(manifest.get("name") or fallback_name),
+                "description": str(manifest.get("description") or contract.get("description") or "Lokaal geïnstalleerd Joulina-product."),
+                "repository": str(manifest.get("repository") or contract.get("repository") or ""),
+                "category": category,
+                "runtime": runtime,
+                "official": True,
+                "dependencies": [],
+                "joulina": contract,
+                "contract": contract,
+                "installed": True,
+                "installed_version": str(manifest.get("version") or "0.0.0"),
+                "installed_contract": contract,
+                "installed_contract_compatible": True,
+                "runtime_loaded": True,
+                "contract_health": {"healthy": True, "missing_services": []},
+                "backups": [],
+                "latest_version": str(manifest.get("version") or "0.0.0"),
+                "update_available": False,
+                "release_url": None,
+                "install_url": None,
+                "launch_path": launch_path,
+                "repository_access": "local",
+                "access_message": None,
+                "token_configured": False,
+                "connected": False,
+                "error": None,
+                "local_only": True,
+                "modules": [
+                    dict(module)
+                    for module in modules
+                    if isinstance(module, dict) and module.get("owner") == domain
+                ],
+            }
+        )
+    return sorted(apps, key=lambda app: (app["category"] != "app", str(app["name"])))
+
+
 GITHUB_API = "https://api.github.com"
 UPDATE_CHECKSUM = "SHA256SUMS"
 MAX_RELEASE_BYTES = 20 * 1024 * 1024
