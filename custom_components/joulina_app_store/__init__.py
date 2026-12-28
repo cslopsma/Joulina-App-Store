@@ -2,25 +2,20 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import re
-import secrets
 import shutil
-import time
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
-from aiohttp import WSMsgType, web
 from awesomeversion import AwesomeVersion
-from homeassistant.components.http import HomeAssistantView, StaticPathConfig
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.panel_custom import async_register_panel
 from homeassistant.core import ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service import async_register_admin_service
 
 from .const import (
@@ -51,120 +46,6 @@ if TYPE_CHECKING:
 
 PANEL_PATH = "joulina-app-store"
 DATA_RESTART_REQUIRED = f"{DOMAIN}_restart_required"
-DATA_BROWSER_SESSIONS = f"{DOMAIN}_browser_sessions"
-BROWSER_RUNTIME_BASE = "http://78524d8a-joulina-apps.local.hass.io:8099"
-BROWSER_SESSION_TTL = 60 * 60
-
-
-class JoulinaBrowserProxy(HomeAssistantView):
-    """Bridge an app-owned browser module behind a short-lived admin session."""
-
-    url = "/joulina_app_store/browser/{path:.*}"
-    name = "joulina_app_store:browser"
-    requires_auth = False
-
-    def __init__(self, hass: HomeAssistant) -> None:
-        """Keep the Home Assistant owner for session validation."""
-        self.hass = hass
-
-    def _touch_session(self, token: str) -> dict[str, str] | None:
-        sessions = self.hass.data.setdefault(DATA_BROWSER_SESSIONS, {})
-        now = time.time()
-        expired = [
-            key
-            for key, data in sessions.items()
-            if data.get("expires_at", 0) < now
-        ]
-        for key in expired:
-            sessions.pop(key, None)
-        browser_session = sessions.get(token)
-        if not isinstance(browser_session, dict):
-            return None
-        browser_session["expires_at"] = now + BROWSER_SESSION_TTL
-        return browser_session
-
-    async def get(self, request: web.Request, path: str) -> web.StreamResponse:
-        """Start a cookie session once, then proxy noVNC assets and WebSocket."""
-        if path == "start":
-            token = str(request.query.get("token") or "")
-            if self._touch_session(token) is None:
-                raise web.HTTPForbidden()
-            response = web.HTTPFound("/joulina_app_store/browser/")
-            response.set_cookie(
-                "joulina_browser_session",
-                token,
-                max_age=BROWSER_SESSION_TTL,
-                httponly=True,
-                secure=request.scheme == "https",
-                samesite="Strict",
-                path="/joulina_app_store/browser/",
-            )
-            return response
-        token = str(request.cookies.get("joulina_browser_session") or "")
-        browser_session = self._touch_session(token)
-        if browser_session is None:
-            raise web.HTTPUnauthorized()
-        if request.headers.get("Upgrade", "").lower() == "websocket":
-            return await self._websocket(request, path, browser_session)
-        query = dict(request.query)
-        query.setdefault("owner", browser_session["owner"])
-        query.setdefault("module", browser_session["module"])
-        session = async_get_clientsession(self.hass)
-        target = f"{BROWSER_RUNTIME_BASE}/{path}"
-        async with session.get(target, params=query) as response:
-            headers = {}
-            for header in ("Content-Type", "Cache-Control", "Content-Disposition"):
-                if value := response.headers.get(header):
-                    headers[header] = value
-            return web.Response(
-                body=await response.read(),
-                status=response.status,
-                headers=headers,
-            )
-
-    async def _websocket(
-        self,
-        request: web.Request,
-        path: str,
-        browser_session: dict[str, str],
-    ) -> web.StreamResponse:
-        """Relay one authenticated browser-to-noVNC WebSocket."""
-        client = web.WebSocketResponse()
-        await client.prepare(request)
-        session = async_get_clientsession(self.hass)
-        protocols = request.headers.getall("Sec-WebSocket-Protocol", [])
-        target = BROWSER_RUNTIME_BASE.replace("http://", "ws://", 1)
-        query = dict(request.query)
-        query.setdefault("owner", browser_session["owner"])
-        query.setdefault("module", browser_session["module"])
-        async with session.ws_connect(
-            f"{target}/{path}", params=query, protocols=protocols
-        ) as upstream:
-            async def to_upstream() -> None:
-                async for message in client:
-                    if message.type == WSMsgType.BINARY:
-                        await upstream.send_bytes(message.data)
-                    elif message.type == WSMsgType.TEXT:
-                        await upstream.send_str(message.data)
-                    elif message.type in (WSMsgType.CLOSE, WSMsgType.ERROR):
-                        break
-
-            async def from_upstream() -> None:
-                async for message in upstream:
-                    if message.type == WSMsgType.BINARY:
-                        await client.send_bytes(message.data)
-                    elif message.type == WSMsgType.TEXT:
-                        await client.send_str(message.data)
-                    elif message.type in (WSMsgType.CLOSE, WSMsgType.ERROR):
-                        break
-
-            tasks = [asyncio.create_task(to_upstream()), asyncio.create_task(from_upstream())]
-            _, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-            for task in pending:
-                task.cancel()
-            await asyncio.gather(*pending, return_exceptions=True)
-        await client.close()
-        return client
 
 
 def _frontend_cache_key(component_dir: Path) -> str:
@@ -178,7 +59,6 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Register the App Store panel and static frontend."""
     component_dir = Path(__file__).parent
     cache_key = await hass.async_add_executor_job(_frontend_cache_key, component_dir)
-    hass.http.register_view(JoulinaBrowserProxy(hass))
     await hass.http.async_register_static_paths(
         [
             StaticPathConfig(
@@ -721,40 +601,6 @@ def _register_services(hass: HomeAssistant) -> None:
             }
         )
 
-    async def _create_browser_session(call: ServiceCall) -> dict[str, Any]:
-        """Create one short-lived URL for an app-owned browser module."""
-        owner = str(call.data["owner"])
-        module_id = str(call.data["module"])
-        if (
-            re.fullmatch(r"joulina_[a-z0-9_]+", owner) is None
-            or re.fullmatch(r"[a-z0-9_]+", module_id) is None
-        ):
-            raise HomeAssistantError("Invalid browser module identity")
-        manifest_path = Path(
-            hass.config.path("custom_components", owner, "manifest.json")
-        )
-        try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
-        except (OSError, ValueError) as err:
-            raise HomeAssistantError("Browser module owner is not installed") from err
-        modules = (manifest.get("joulina") or {}).get("modules") or []
-        module = next(
-            (item for item in modules if item.get("id") == module_id), None
-        )
-        if not isinstance(module, dict) or module.get("autostart", True) is not False:
-            raise HomeAssistantError("Browser module is not declared as on-demand")
-        token = secrets.token_urlsafe(32)
-        sessions = hass.data.setdefault(DATA_BROWSER_SESSIONS, {})
-        sessions[token] = {
-            "owner": owner,
-            "module": module_id,
-            "expires_at": time.time() + 120,
-        }
-        return {
-            "success": True,
-            "url": f"/joulina_app_store/browser/start?token={token}",
-        }
-
     async def _save_token(call: ServiceCall) -> dict[str, Any]:
         entry = _store_entry(hass)
         if call.data.get("clear_token") and entry is None:
@@ -1108,19 +954,6 @@ def _register_services(hass: HomeAssistant) -> None:
             DOMAIN,
             "get_store",
             _get_store,
-            supports_response=SupportsResponse.ONLY,
-        )
-        async_register_admin_service(
-            hass,
-            DOMAIN,
-            "create_browser_session",
-            _create_browser_session,
-            schema=vol.Schema(
-                {
-                    vol.Required("owner"): str,
-                    vol.Required("module"): str,
-                }
-            ),
             supports_response=SupportsResponse.ONLY,
         )
         async_register_admin_service(

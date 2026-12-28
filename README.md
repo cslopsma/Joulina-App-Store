@@ -1,8 +1,10 @@
 # Joulina Apps Core
 
-Joulina Apps is the fixed Core layer for the ecosystem. Core installs, updates, activates, secures, and connects every Joulina app installed from private repositories. The Core add-on provides the Store and shared protected runtime services, including the Google authentication browser. Joulina-Tracking and other app repositories remain separate modules above Core.
+Joulina Apps is the fixed Core layer for the ecosystem. Core provides the App Store, installs and updates Home Assistant apps, resolves app capabilities and permissions, supervises app-owned runtime modules, and reports health. Every product above Core has its own repository and release lifecycle.
 
-This repository contains no tracker logic, Google authentication code, account keys, release assets, or private repository token. It provides one Home Assistant admin panel for catalog, private access, verification, installation, updates, and restart status.
+The active product layers are Joulina Apps Core, Joulina-Tracking, and the Joulina Chromium Helper. Tracking owns Google Find My authentication and server-side account state. The Chromium Helper is a standalone browser-extension app and handles only the normal-browser callback. Core contains no Chromium, noVNC, tracker, or Google-authentication runtime.
+
+This repository contains no tracker logic, Google account flow, account keys, release assets, or private repository token. It provides one Home Assistant admin panel for catalog, private access, verification, installation, updates, and restart status.
 
 ## Interface
 

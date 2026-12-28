@@ -86,21 +86,6 @@ get_install_progress:
       selector:
         text:
 
-create_browser_session:
-  name: Create app browser session
-  description: Create a short-lived admin URL for an on-demand browser module owned by a Joulina app.
-  fields:
-    owner:
-      name: App domain
-      required: true
-      selector:
-        text:
-    module:
-      name: Browser module ID
-      required: true
-      selector:
-        text:
-
 save_capability_grants:
   name: Save inter-app data permissions
   description: Replace the scoped consumer-provider-capability permission grants.

@@ -1,6 +1,14 @@
 # Joulina app contracts
 
-Joulina apps communicate through Home Assistant services, events, and entities. They do not import code from or assume the internal implementation of another app.
+Joulina Apps Core is the fixed foundation. Products above it are peers with independent repositories and release channels. Supported app kinds are Home Assistant apps, Home Assistant add-ons, and browser extensions.
+
+The active product model is:
+
+- `Joulina Apps Core`: catalog, dependency resolution, access grants, module supervision, and health.
+- `Joulina-Tracking`: Tracking app and owner of the Google Find My account flow.
+- `Joulina Chromium Helper`: browser-extension app that performs user-approved browser callbacks and receives browser-managed updates.
+
+Apps communicate through versioned Home Assistant services, events, entities, or an explicitly declared capability bridge. They do not import code from or assume the internal implementation of another app. A Tracking service may call a service exposed by another app or add-on, provided the provider is resolved by capability and the required consumer-provider permission is granted.
 
 ## Manifest contract
 
