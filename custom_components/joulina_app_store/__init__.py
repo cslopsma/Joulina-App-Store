@@ -787,7 +787,7 @@ def _register_services(hass: HomeAssistant) -> None:
                         "owner": app.get("id"),
                         "id": declared.get("id"),
                         "version": declared.get("version"),
-                        "state": "pending" if app.get("runtime_loaded") else "restart_required",
+                        "state": "standby" if declared.get("autostart") is False else "pending",
                         "pid": None,
                         "error": None,
                     },

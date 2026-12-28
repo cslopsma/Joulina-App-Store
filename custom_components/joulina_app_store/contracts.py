@@ -45,6 +45,7 @@ class RuntimeModule:
     entrypoint: str
     requirements: str | None = None
     autostart: bool = True
+    idle_stop_seconds: int = 0
 
 
 @dataclass(frozen=True)
@@ -167,6 +168,7 @@ def parse_app_contract(app_id: str, data: dict[str, Any]) -> AppContract:
                 entrypoint=entrypoint,
                 requirements=str(requirements) if requirements else None,
                 autostart=bool(raw.get("autostart", True)),
+                idle_stop_seconds=max(0, int(raw.get("idle_stop_seconds", 0))),
             )
         )
 
@@ -245,6 +247,7 @@ def contract_as_dict(contract: AppContract) -> dict[str, Any]:
                 "entrypoint": module.entrypoint,
                 "requirements": module.requirements,
                 "autostart": module.autostart,
+                "idle_stop_seconds": module.idle_stop_seconds,
             }
             for module in contract.modules
         ],
