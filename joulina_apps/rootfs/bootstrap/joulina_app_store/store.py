@@ -190,6 +190,46 @@ class JoulinaAppStore:
                 raise UpdateError(f"GitHub release request failed with HTTP {response.status}")
             return parse_release(await response.json(), self.repository)
 
+    async def download_verified_release(self, release: ReleaseInfo) -> tuple[str, bytes]:
+        """Download a safe release ZIP for browser-side delivery without exposing the key."""
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+        session = async_get_clientsession(self.hass)
+        asset_headers = {**self.headers, "Accept": "application/octet-stream"}
+        async with session.get(release.checksum_url, headers=asset_headers) as response:
+            if response.status != 200:
+                if response.status in (401, 403, 404):
+                    raise RepositoryAccessError("Geen leestoegang tot deze repository")
+                raise UpdateError(f"Checksum download failed with HTTP {response.status}")
+            if int(response.headers.get("Content-Length", 0)) > MAX_CHECKSUM_BYTES:
+                raise UpdateError("Checksum asset is unexpectedly large")
+            checksums = await response.text()
+        if len(checksums.encode()) > MAX_CHECKSUM_BYTES:
+            raise UpdateError("Checksum asset is unexpectedly large")
+
+        async with session.get(release.zip_url, headers=asset_headers) as response:
+            if response.status != 200:
+                if response.status in (401, 403, 404):
+                    raise RepositoryAccessError("Geen leestoegang tot deze repository")
+                raise UpdateError(f"ZIP download failed with HTTP {response.status}")
+            if int(response.headers.get("Content-Length", 0)) > MAX_RELEASE_BYTES:
+                raise UpdateError("Release ZIP exceeds the 20 MiB limit")
+            payload = await response.read()
+        if len(payload) > MAX_RELEASE_BYTES:
+            raise UpdateError("Release ZIP exceeds the 20 MiB limit")
+        actual = hashlib.sha256(payload).hexdigest()
+        if not hmac.compare_digest(actual, expected_checksum(checksums, release.asset_name)):
+            raise UpdateError("Release checksum mismatch")
+        try:
+            with zipfile.ZipFile(BytesIO(payload)) as archive:
+                for name in archive.namelist():
+                    path = Path(name)
+                    if path.is_absolute() or ".." in path.parts:
+                        raise UpdateError("Release ZIP contains an unsafe path")
+        except zipfile.BadZipFile as err:
+            raise UpdateError("Release asset is not a valid ZIP") from err
+        return release.asset_name, payload
+
     async def install(self, release: ReleaseInfo) -> InstallResult:
         """Download, validate, and install a release while reporting progress."""
         from homeassistant.helpers.aiohttp_client import async_get_clientsession

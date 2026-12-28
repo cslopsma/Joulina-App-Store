@@ -128,6 +128,17 @@ class FakeGitHubResponse:
     async def json(self):
         return self.body
 
+    async def read(self):
+        return self.body
+
+    async def text(self):
+        return self.body.decode() if isinstance(self.body, bytes) else str(self.body)
+
+    @property
+    def headers(self):
+        length = len(self.body) if isinstance(self.body, (bytes, str)) else 0
+        return {"Content-Length": str(length)}
+
 
 class FakeGitHubSession:
     """Return configured responses for release and repository probes."""
@@ -139,6 +150,43 @@ class FakeGitHubSession:
     def get(self, url: str, **_kwargs):
         status = self.release_status if url.endswith("/releases/latest") else self.repository_status
         return FakeGitHubResponse(status)
+
+
+@pytest.mark.asyncio
+async def test_download_verified_release_checks_checksum(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Browser add-on downloads require a valid release checksum and ZIP."""
+    payload = archive_bytes({"manifest.json": b'{"name":"Bridge"}'})
+    checksums = f"{hashlib.sha256(payload).hexdigest()}  bridge.zip"
+    responses = {
+        "checksum": FakeGitHubResponse(200, checksums),
+        "zip": FakeGitHubResponse(200, payload),
+    }
+
+    class AssetSession:
+        def get(self, url: str, **_kwargs):
+            return responses["checksum"] if url.endswith("/checksum") else responses["zip"]
+
+    monkeypatch.setattr(
+        "homeassistant.helpers.aiohttp_client.async_get_clientsession",
+        lambda _hass: AssetSession(),
+    )
+    release_info = STORE_MODULE.ReleaseInfo(
+        version="1.0.1",
+        tag="v1.0.1",
+        release_url="https://github.com/owner/private-repo/releases/tag/v1.0.1",
+        zip_url="https://api.github.com/repos/owner/private-repo/releases/assets/zip",
+        checksum_url="https://api.github.com/repos/owner/private-repo/releases/assets/checksum",
+        asset_name="bridge.zip",
+    )
+
+    filename, downloaded = await JoulinaAppStore(
+        object(), REPOSITORY, "key"
+    ).download_verified_release(release_info)
+
+    assert filename == "bridge.zip"
+    assert downloaded == payload
 
 
 @pytest.mark.asyncio

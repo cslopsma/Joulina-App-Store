@@ -82,6 +82,16 @@ call_capability:
       selector:
         object:
 
+download_addon_package:
+  name: Download browser add-on package
+  description: Download a checksum-verified browser-extension add-on using the configured Toegang key.
+  fields:
+    repository:
+      name: App repository
+      required: true
+      selector:
+        text:
+
 get_install_progress:
   name: Read app install progress
   description: Return byte, percentage, phase, and error progress for one repository.

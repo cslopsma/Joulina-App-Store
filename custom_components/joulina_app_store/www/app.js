@@ -160,7 +160,7 @@ class JoulinaAppStore extends HTMLElement {
     const browserInstallButton = app.runtime === "browser_extension"
       ? app.installed
         ? ""
-        : `<a class="primary" href="${this.escape(app.install_url || app.release_url)}" target="_blank" rel="noreferrer"><ha-icon icon="mdi:puzzle-outline"></ha-icon> In browser installeren</a>`
+        : `<button class="primary" data-action="download-addon-package" data-repository="${this.escape(app.repository)}" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:download-outline"></ha-icon> Bridge downloaden</button>`
       : "";
     const storeButton = app.runtime === "browser_extension" || (app.installed && !app.update_available)
       ? browserInstallButton
@@ -644,6 +644,33 @@ class JoulinaAppStore extends HTMLElement {
     if (name === "toggle-admin-actions") {
       this._showAdminActions = Boolean(button?.checked);
       this.render();
+      return;
+    }
+    if (name === "download-addon-package") {
+      this.state.busy = true;
+      this.render();
+      try {
+        const packageResult = await this.call("download_addon_package", {
+          repository: button.dataset.repository,
+        });
+        const binary = atob(packageResult.data);
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+        const url = URL.createObjectURL(new Blob([bytes], {type: "application/zip"}));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = packageResult.filename;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        this._error = "";
+      } catch (error) {
+        this._error = error?.message || String(error);
+      } finally {
+        this.state.busy = false;
+        this.render();
+      }
       return;
     }
     if (name === "ensure-addon" || name === "ensure-addon-definition") {
