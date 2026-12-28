@@ -63,6 +63,7 @@ def test_store_exposes_safe_logs_view() -> None:
     assert 'filters_applied: false' in app_js
     assert 'async def _get_logs' in init_py
     assert 'call_runtime_module_request' in init_py
+    assert 'import time' in init_py
 
 
 def test_log_export_redacts_secret_fields() -> None:

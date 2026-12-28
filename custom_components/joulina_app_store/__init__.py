@@ -8,6 +8,7 @@ import json
 import re
 import shutil
 import sys
+import time
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -825,8 +826,6 @@ def _register_services(hass: HomeAssistant) -> None:
                 "event": "module_status",
                 "message": str(module.get("error") or f"state={module.get('state')} pid={module.get('pid') or '-'}"),
             })
-            if module.get("state") != "running":
-                continue
             try:
                 status = await _call_runtime_module_request(
                     hass, owner, module_id, "status", {}

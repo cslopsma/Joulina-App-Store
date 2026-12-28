@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.60
+
+- Fix the Logs service `name 'time' is not defined` error so Core, supervisor, and module diagnostics load and export again.
+
 ## 1.7.59
 
 - Add one-click export of all Joulina diagnostics into a single JSON bundle independent of active log filters.
