@@ -203,7 +203,7 @@ class JoulinaAppStore extends HTMLElement {
               <div class="metadata"><span>Geïnstalleerd <strong>${this.escape(app.installed ? app.installed_version : "—")}</strong></span><span>Nieuwste <strong>${this.escape(app.latest_version || "—")}</strong></span>${app.release_url ? `<a href="${this.escape(app.release_url)}" target="_blank" rel="noreferrer">Release <ha-icon icon="mdi:open-in-new"></ha-icon></a>` : ""}</div>
               ${app.contract?.provides?.length ? `<div class="contract-note"><ha-icon icon="mdi:api"></ha-icon><span>Biedt ${app.contract.provides.map((item) => `${this.escape(item.capability)} ${this.escape(item.version)}`).join(", ")}</span></div>` : ""}
               ${app.contract?.requires?.length ? `<div class="contract-note"><ha-icon icon="mdi:connection"></ha-icon><span>Kan gebruiken: ${app.contract.requires.map((item) => `${this.escape(item.capability)} ${this.escape(item.version)}${item.optional ? " (optioneel)" : ""}`).join(", ")}</span></div>` : ""}
-              ${app.modules?.length ? `<div class="module-stack">${app.modules.map((module) => `<span class="module-state ${module.state === "running" ? "running" : module.state === "pending" || module.state === "restart_required" ? "pending" : "failed"}"><ha-icon icon="${module.state === "running" ? "mdi:cube-outline" : module.state === "pending" || module.state === "restart_required" ? "mdi:clock-outline" : "mdi:alert-circle-outline"}"></ha-icon>${this.escape(module.id)} v${this.escape(module.version || "?")} · ${module.state === "running" ? "Core actief" : module.state === "pending" ? "Wacht op Core" : module.state === "restart_required" ? "Herstart vereist" : this.escape(module.error || "module fout")}</span>`).join("")}</div>` : ""}
+              ${app.modules?.length ? `<div class="module-stack">${app.modules.map((module) => `<span class="module-state ${module.state === "running" ? "running" : ["standby", "pending", "restart_required"].includes(module.state) ? "pending" : "failed"}"><ha-icon icon="${module.state === "running" ? "mdi:cube-outline" : module.state === "pending" || module.state === "restart_required" ? "mdi:clock-outline" : "mdi:alert-circle-outline"}"></ha-icon>${this.escape(module.id)} v${this.escape(module.version || "?")} · ${module.state === "running" ? "Core actief" : module.state === "standby" ? "Stand-by" : module.state === "pending" ? "Wacht op Core" : module.state === "restart_required" ? "Herstart vereist" : this.escape(module.error || "module fout")}</span>`).join("")}</div>` : ""}
               ${app.contract_health?.missing_services?.length ? `<div class="contract-note error"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>Ontbrekende services: ${this.escape(app.contract_health.missing_services.join(", "))}</span></div>` : ""}
             </div></details>
           </div>
@@ -312,7 +312,7 @@ class JoulinaAppStore extends HTMLElement {
         </div>
       </section>
       <form class="capability-form">
-        <div class="section-title"><div><h2>Datatoestemming</h2><p>Toestemming geldt alleen voor deze afnemer, provider, capability en leestoegang.</p></div></div>
+        <div class="section-title"><div><h2>Datatoestemming</h2><p>Dit stelt expliciet in welke app welke capability van een andere app mag gebruiken. Een GitHub-sleutel geeft geen runtime-toestemming.</p></div></div>
         ${requests.size ? [...requests.values()].map((request) => `<label class="permission-row"><input type="checkbox" name="grant" value="${this.escape(request.grant)}" ${grants.has(request.grant) ? "checked" : ""}><span><strong>${this.escape(request.consumer)} → ${this.escape(request.provider)}</strong><small>${this.escape(request.capability)} · ${this.escape(request.permission)}</small></span></label>`).join("") : `<div class="empty-repositories">Er zijn nog geen gegevensdelingstoestemmingen nodig.</div>`}
         ${requests.size ? `<div class="form-actions"><button class="primary" type="submit" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:shield-check-outline"></ha-icon> Toestemmingen opslaan</button></div>` : ""}
       </form>
@@ -335,14 +335,14 @@ class JoulinaAppStore extends HTMLElement {
       ${this._keyGuide ? `<section class="guide"><div><span class="step">GitHub</span><h2>Nieuwe fine-grained sleutel maken</h2><ol><li>Kies <strong>Only select repositories</strong> en selecteer minimaal <strong>Joulina-Catalog</strong> plus de private apps die je installeert.</li><li>Geef alleen <strong>Contents: Read-only</strong> toegang.</li><li>Kies een einddatum, maak de sleutel aan en kopieer hem één keer.</li><li>Plak de sleutel hieronder en vul dezelfde einddatum in.</li></ol><button class="primary" data-action="open-key-page"><ha-icon icon="mdi:open-in-new"></ha-icon> Open GitHub</button></div></section>` : ""}
       <form class="access-form global-access">
         <div class="form-section">
-          <div><span class="step">01</span><h2>GitHub-sleutel</h2><p>Fine-grained token met alleen-lezenrecht op Contents voor de Joulina-apps.</p></div>
+          <div><span class="step">01</span><h2>GitHub-sleutel</h2><p>Geven Joulina toestemming om de private catalogus en release-bestanden te lezen. Dit is geen app- of datatoegang binnen Home Assistant.</p></div>
           <div class="access-fields"><label><span>Toegangssleutel</span><div class="secret-input"><input name="token" type="password" value="${this.escape(this._accessDraft.token)}" placeholder="${auth.token_configured ? "Plak nieuwe sleutel om te vervangen" : "Plak sleutel hier"}" autocomplete="new-password"><button type="button" class="reveal" data-action="reveal" title="Sleutel tonen" aria-label="Sleutel tonen"><ha-icon icon="mdi:eye-outline"></ha-icon></button></div></label><label><span>Geldig tot</span><input name="expires_at" type="date" value="${this.escape(this._accessDraft.expires_at || auth.expires_at || "")}"></label>${auth.expires_at ? `<small class="expiry-note ${auth.expired ? "expired" : auth.days_left <= 14 ? "soon" : ""}">${auth.expired ? "Verlopen" : `${auth.days_left} dagen resterend`} · ${this.escape(auth.expires_at)}</small>` : `<small class="expiry-note">Geen einddatum opgeslagen.</small>`}</div>
         </div>
         <div class="form-actions">${auth.token_configured ? `<button type="button" class="text-button danger" data-action="clear-key">Sleutel verwijderen</button>` : ""}<button class="primary" type="submit" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:check"></ha-icon> Sleutel opslaan</button></div>
       </form>
       ${this.renderCapabilityAccess()}
       <section class="repository-section">
-        <div class="section-title"><div><h2>Custom private repositories</h2><p>Voeg extra Joulina-apps uit eigen private GitHub-repositories toe.</p></div><button class="secondary" data-action="toggle-repository" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:plus"></ha-icon> Repository toevoegen</button></div>
+        <div class="section-title"><div><h2>Custom private repositories</h2><p>Alleen nodig voor extra apps buiten de officiële catalogus. De globale sleutel wordt gebruikt tenzij je hier een eigen sleutel opgeeft.</p></div><button class="secondary" data-action="toggle-repository" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:plus"></ha-icon> Repository toevoegen</button></div>
         ${this._repositoryForm ? this.renderRepositoryForm() : ""}
         <div class="repository-list">
           ${repositories.length ? repositories.map((repo) => `<article class="repository-row"><div><strong>${this.escape(repo.name)}</strong><span>${this.escape(repo.repository)}</span></div><div class="repository-actions"><span class="status ${repo.uses_global_token ? "current" : "ready"}">${repo.uses_global_token ? "Globale sleutel" : "Eigen sleutel"}</span><button class="icon-button" data-action="remove-repository" data-repository="${this.escape(repo.repository)}" title="Verwijderen" aria-label="Verwijderen"><ha-icon icon="mdi:trash-can-outline"></ha-icon></button></div></article>`).join("") : `<div class="empty-repositories">Nog geen custom repositories toegevoegd.</div>`}
@@ -353,11 +353,21 @@ class JoulinaAppStore extends HTMLElement {
 
   renderCoreSettings() {
     const modules = this.state.core_modules || [];
+    const running = modules.filter((module) => module.state === "running").length;
+    const owners = [...new Set(modules.map((module) => module.owner))];
     return `
+      <section class="capability-section core-overview">
+        <div class="section-title"><div><h2>Joulina Core</h2><p>Het platform dat modules start, bewaakt, verbindt en bijwerkt.</p></div><span>Versie ${this.escape(this.state.store_version || "—")}</span></div>
+        <div class="core-summary-grid">
+          <article><span>Store</span><strong>Beschikbaar</strong><small>Installeert en opent Joulina-apps.</small></article>
+          <article><span>Runtime</span><strong>${modules.length ? `${running}/${modules.length} actief` : "Stand-by"}</strong><small>Productmodules draaien alleen wanneer nodig.</small></article>
+          <article><span>Producten</span><strong>${owners.length || 0}</strong><small>Apart beheerde eigenaars van runtimeprocessen.</small></article>
+        </div>
+      </section>
       <section class="capability-section">
-        <div class="section-title"><div><h2>Core</h2><p>Versie en runtimeprocessen van Joulina Core.</p></div><span>Store ${this.escape(this.state.store_version || "—")}</span></div>
+        <div class="section-title"><div><h2>Runtimeprocessen</h2><p>Wat een app achter de schermen gebruikt. De processtatus zegt niets over de appversie.</p></div><span>${modules.length} module${modules.length === 1 ? "" : "s"}</span></div>
         <div class="capability-list">
-          ${modules.length ? modules.map((module) => `<article class="capability-row"><div><strong>${this.escape(module.id)} <small>v${this.escape(module.version || "?")}</small></strong><span>${this.escape(module.owner)}${module.pid ? ` · PID ${this.escape(module.pid)}` : ""}</span>${module.error ? `<span class="contract-error-text">${this.escape(module.error)}</span>` : ""}</div><span class="status ${module.state === "running" ? "current" : "ready"}">${module.state === "running" ? "Actief" : "Fout"}</span></article>`).join("") : `<div class="empty-repositories">Er draaien momenteel geen extra Core-modules.</div>`}
+          ${modules.length ? modules.map((module) => `<article class="capability-row"><div><strong>${this.escape(module.id)} <small>module v${this.escape(module.version || "?")}</small></strong><span>${this.escape(module.owner)} · ${module.state === "running" ? "momenteel in gebruik of actief" : module.state === "standby" ? "start op aanvraag" : "controle vereist"}</span>${module.error ? `<span class="contract-error-text">${this.escape(module.error)}</span>` : ""}<details class="technical-details"><summary>Technische gegevens</summary><span>Process ID: ${this.escape(module.pid || "—")}</span><span>Startmodus: ${module.autostart === false ? "op aanvraag" : "automatisch"}</span><span>Idle-stop: ${module.idle_stop_seconds ? `${this.escape(module.idle_stop_seconds)} seconden` : "niet ingesteld"}</span></details></div><span class="status ${module.state === "running" ? "current" : module.state === "standby" ? "muted" : "ready"}">${module.state === "running" ? "Actief" : module.state === "standby" ? "Stand-by" : "Controle"}</span></article>`).join("") : `<div class="empty-repositories">Er zijn geen extra modules gestart. Modules die op aanvraag werken verschijnen pas wanneer het product ze gebruikt.</div>`}
         </div>
       </section>
     `;
@@ -473,6 +483,13 @@ class JoulinaAppStore extends HTMLElement {
         .capability-section { margin-top:0; margin-bottom:48px; }
         .contract-error-text { color:var(--error-color,#c83d3d) !important; }
         .capability-list { border-top:1px solid var(--divider-color); }
+        .core-summary-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1px; background:var(--divider-color); border:1px solid var(--divider-color); }
+        .core-summary-grid article { display:grid; gap:5px; padding:18px; background:var(--card-background-color); }
+        .core-summary-grid span,.core-summary-grid small { color:var(--secondary-text-color); font-size:11px; }
+        .core-summary-grid strong { font-size:16px; }
+        .technical-details { margin-top:8px; }
+        .technical-details summary { width:fit-content; color:#087f8c; cursor:pointer; font-size:11px; }
+        .technical-details span { display:block; margin-top:5px; }
         .capability-row,.permission-row { display:flex; align-items:center; justify-content:space-between; gap:18px; min-height:76px; padding:16px 0; border-bottom:1px solid var(--divider-color); }
         .capability-row > div:first-child { display:grid; gap:5px; }
         .capability-row small { color:var(--secondary-text-color); font-size:11px; font-weight:600; }

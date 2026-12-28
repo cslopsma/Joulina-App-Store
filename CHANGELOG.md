@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.48
+
+- Redesign Settings and Access labels around user meaning, with PID, autostart, and idle-stop moved into technical details.
+- Clarify the separate roles of GitHub keys, expiry, runtime permissions, and custom repositories.
+
 ## 1.7.47
 
 - Prevent completed install progress from remaining on screen by removing terminal records and showing a short-lived completion toast.

@@ -38,6 +38,7 @@ GATEWAY_HOST = "0.0.0.0"
 GATEWAY_PORT = 8099
 MAX_REQUEST_BYTES = 1024 * 1024
 MODULE_TIMEOUT_SECONDS = 45
+MODULE_START_LOCK = threading.Lock()
 
 
 @dataclass
@@ -52,6 +53,7 @@ class RunningModule:
     entrypoint: Path
     spec: dict[str, Any]
     restart_at: float = 0
+    last_used_at: float = field(default_factory=time.monotonic)
     error: str | None = None
     request_lock: threading.Lock = field(default_factory=threading.Lock)
     response_queue: queue.Queue[str] = field(default_factory=queue.Queue)
@@ -249,15 +251,28 @@ def call_module(
     key = f"{owner}.{module_id}"
     module = running.get(key)
     process = module.process if module else None
-    if (
-        process is None
-        or process.poll() is not None
-        or process.stdin is None
-        or process.stdout is None
-    ):
+    if process is None or process.poll() is not None:
+        with MODULE_START_LOCK:
+            module = running.get(key)
+            process = module.process if module else None
+            if process is None or process.poll() is not None:
+                discovered = discover().get(key)
+                if discovered is None:
+                    raise RuntimeError("Runtime module is not installed")
+                source, spec = discovered
+                if spec.get("autostart", True) is not False:
+                    raise RuntimeError("Runtime module is starting")
+                if module:
+                    stop_module(module)
+                module = start_module(source, spec, fingerprint(source, spec))
+                module.restart_at = time.monotonic() + RESTART_DELAY_SECONDS
+                running[key] = module
+                process = module.process
+    if process is None or process.stdin is None or process.stdout is None:
         raise RuntimeError("Runtime module is not running")
     request = {"operation": operation, "payload": payload}
     with module.request_lock:
+        module.last_used_at = time.monotonic()
         ensure_response_reader(module)
         process.stdin.write(json.dumps(request, ensure_ascii=False) + "\n")
         process.stdin.flush()
@@ -393,6 +408,8 @@ def write_status(running: dict[str, RunningModule], errors: dict[str, str]) -> N
                 "owner": module.spec["owner"] if module else key.partition(".")[0],
                 "id": module.spec["id"] if module else key.partition(".")[2],
                 "version": module.spec.get("version") if module else None,
+                "autostart": module.spec.get("autostart", True) if module else None,
+                "idle_stop_seconds": module.spec.get("idle_stop_seconds", 0) if module else 0,
                 "state": "running" if process and process.poll() is None else "error",
                 "pid": process.pid if process and process.poll() is None else None,
                 "error": errors.get(key) or module.error if module else errors.get(key),
@@ -431,8 +448,14 @@ def main() -> int:
 
         for key, (source, spec) in discovered.items():
             if spec.get("autostart", True) is False:
-                existing = running.pop(key, None)
-                if existing:
+                existing = running.get(key)
+                idle_seconds = max(0, int(spec.get("idle_stop_seconds", 300)))
+                if (
+                    existing
+                    and idle_seconds > 0
+                    and time.monotonic() - existing.last_used_at >= idle_seconds
+                ):
+                    running.pop(key, None)
                     stop_module(existing)
                 errors.pop(key, None)
                 continue
