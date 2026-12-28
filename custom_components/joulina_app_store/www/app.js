@@ -301,12 +301,13 @@ class JoulinaAppStore extends HTMLElement {
     return `
       <section class="page-heading">
         <div><span class="eyebrow">Toegang</span><h1>GitHub en repositories</h1></div>
-        <span class="connection ${auth.expired ? "disconnected" : auth.token_configured ? "connected" : "disconnected"}"><i></i>${auth.expired ? "Sleutel verlopen" : auth.token_configured ? (auth.days_left === null ? "Sleutel opgeslagen" : `${auth.days_left} dagen geldig`) : "Geen sleutel"}</span>
+        <span class="connection ${auth.connected ? "connected" : "disconnected"}"><i></i>${auth.expired ? "Sleutel verlopen" : auth.error ? "Geen catalogustoegang" : auth.connected ? (auth.days_left === null ? "Verbonden" : `${auth.days_left} dagen geldig`) : "Geen sleutel"}</span>
       </section>
       <div class="access-actions">
         <button class="primary" data-action="get-key"><ha-icon icon="mdi:key-plus"></ha-icon> Sleutel ophalen</button>
         <button class="secondary" data-action="request-access"><ha-icon icon="mdi:account-key-outline"></ha-icon> Toegang aanvragen</button>
       </div>
+      ${auth.error ? `<div class="notice"><strong>GitHub-toegang werkt niet</strong><p>${this.escape(auth.error)}</p><p>Controleer of de sleutel <strong>Contents: Read-only</strong> heeft voor Joulina-Catalog en de gewenste app-repositories.</p></div>` : ""}
       ${this._keyGuide ? `<section class="guide"><div><span class="step">GitHub</span><h2>Nieuwe fine-grained sleutel maken</h2><ol><li>Kies <strong>Only select repositories</strong> en selecteer minimaal <strong>Joulina-Catalog</strong> plus de private apps die je installeert.</li><li>Geef alleen <strong>Contents: Read-only</strong> toegang.</li><li>Kies een einddatum, maak de sleutel aan en kopieer hem één keer.</li><li>Plak de sleutel hieronder en vul dezelfde einddatum in.</li></ol><button class="primary" data-action="open-key-page"><ha-icon icon="mdi:open-in-new"></ha-icon> Open GitHub</button></div></section>` : ""}
       <form class="access-form global-access">
         <div class="form-section">
@@ -499,7 +500,7 @@ class JoulinaAppStore extends HTMLElement {
       </style>
       <div class="shell">
         <aside>
-          <div class="brand"><img class="brand-mark" src="/joulina_app_store/brand/icon.png" alt="" aria-hidden="true"><div><strong>Joulina</strong><span>Apps</span></div></div>
+          <div class="brand"><img class="brand-mark" src="/joulina_app_store/core-ui/brand/icon.png" alt="" aria-hidden="true"><div><strong>Joulina</strong><span>Apps</span></div></div>
           <nav>
             <button class="${this.view === "apps" ? "active" : ""}" data-view="apps"><ha-icon icon="mdi:view-grid-outline"></ha-icon> Apps</button>
             <button class="${this.view === "addons" ? "active" : ""}" data-view="addons"><ha-icon icon="mdi:puzzle-outline"></ha-icon> Add-ons</button>

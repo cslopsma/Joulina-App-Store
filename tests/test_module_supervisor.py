@@ -21,6 +21,23 @@ sys.modules[SPEC.name] = MODULE
 SPEC.loader.exec_module(MODULE)
 
 
+def test_resolve_ui_asset_stays_in_core_bundle(tmp_path) -> None:
+    component = tmp_path / "joulina_app_store"
+    (component / "www").mkdir(parents=True)
+    (component / "brand").mkdir()
+    (component / "www" / "app.js").write_text("export {};\n")
+    (component / "brand" / "icon.png").write_bytes(b"png")
+
+    assert MODULE.resolve_ui_asset(component, "app.js") == (component / "www" / "app.js").resolve()
+    assert MODULE.resolve_ui_asset(component, "brand/icon.png") == (component / "brand" / "icon.png").resolve()
+    try:
+        MODULE.resolve_ui_asset(component, "../secrets.json")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unsafe Core UI path was accepted")
+
+
 def test_discover_accepts_declared_safe_module(tmp_path) -> None:
     component = tmp_path / "joulina_tracking"
     module_dir = component / "joulina_modules" / "engine"

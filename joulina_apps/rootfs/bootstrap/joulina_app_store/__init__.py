@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 import re
 import shutil
@@ -13,7 +12,8 @@ from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 from awesomeversion import AwesomeVersion
-from homeassistant.components.http import StaticPathConfig
+from aiohttp import web
+from homeassistant.components.http import HomeAssistantView
 from homeassistant.components.panel_custom import async_register_panel
 from homeassistant.core import ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
@@ -58,38 +58,41 @@ DATA_RESTART_REQUIRED = f"{DOMAIN}_restart_required"
 MODULE_RUNTIME_BASE = "http://78524d8a-joulina-apps.local.hass.io:8099"
 
 
-def _frontend_cache_key(component_dir: Path) -> str:
-    """Hash the panel content so Store frontend updates cannot reuse stale JS."""
-    digest = hashlib.sha256(VERSION.encode())
-    digest.update((component_dir / "www" / "app.js").read_bytes())
-    return digest.hexdigest()[:12]
+class JoulinaCoreUiView(HomeAssistantView):
+    """Authenticated proxy for GUI assets served by the Joulina Core container."""
+
+    url = "/joulina_app_store/core-ui/{path:.*}"
+    name = "joulina_app_store:core-ui"
+    requires_auth = True
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+
+    async def get(self, request: web.Request, path: str) -> web.StreamResponse:
+        session = async_get_clientsession(self.hass)
+        async with session.get(f"{MODULE_RUNTIME_BASE}/ui/{path}") as response:
+            headers = {
+                key: value
+                for key in ("Content-Type", "Cache-Control")
+                if (value := response.headers.get(key))
+            }
+            return web.Response(
+                body=await response.read(),
+                status=response.status,
+                headers=headers,
+            )
 
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Register the App Store panel and static frontend."""
-    component_dir = Path(__file__).parent
-    cache_key = await hass.async_add_executor_job(_frontend_cache_key, component_dir)
-    await hass.http.async_register_static_paths(
-        [
-            StaticPathConfig(
-                "/joulina_app_store/app.js",
-                str(Path(__file__).parent / "www" / "app.js"),
-                False,
-            ),
-            StaticPathConfig(
-                "/joulina_app_store/brand",
-                str(Path(__file__).parent / "brand"),
-                True,
-            ),
-        ]
-    )
+    hass.http.register_view(JoulinaCoreUiView(hass))
     await async_register_panel(
         hass,
         frontend_url_path=PANEL_PATH,
         webcomponent_name="joulina-app-store",
         sidebar_title="Joulina Apps",
         sidebar_icon="mdi:apps",
-        module_url=f"/joulina_app_store/app.js?v={VERSION}-{cache_key}",
+        module_url=f"/joulina_app_store/core-ui/app.js?v={VERSION}",
         config_panel_domain=DOMAIN,
         require_admin=True,
     )
@@ -538,10 +541,11 @@ def _register_services(hass: HomeAssistant) -> None:
             "store_version": VERSION,
             "auth": {
                 "token_configured": global_token_configured,
-                "connected": global_token_configured and days_left != 0,
+                "connected": global_token_configured and days_left != 0 and catalog_error is None,
                 "expires_at": expires_at or None,
                 "days_left": days_left,
                 "expired": bool(expires_at) and days_left == 0,
+                "error": catalog_error,
                 "create_url": TOKEN_CREATE_URL,
                 "request_url": ACCESS_REQUEST_URL,
             },
@@ -578,36 +582,29 @@ def _register_services(hass: HomeAssistant) -> None:
         token = _token_for(config_entry, connection)
         domain = str(connection.get("domain") or "") or None
         browser_extension = runtime == "browser_extension"
-        installed = (
-            "0.0.0"
-            if browser_extension
-            else await _installed_version(hass, domain)
-        )
+        installed = "0.0.0" if browser_extension else await _installed_version(hass, domain)
         latest = str(connection.get("latest_version") or installed)
         release_url = str(connection.get("release_url") or "") or None
         error = None
-        repository_access = "available" if browser_extension else "missing"
+        repository_access = "missing"
         access_message = None
-        if not browser_extension:
-            if token:
-                try:
-                    release = await JoulinaAppStore(hass, repository, token).latest_release()
-                    latest = release.version
-                    release_url = release.release_url
-                    repository_access = "available"
-                except RepositoryAccessError as err:
-                    repository_access = "denied"
-                    error = str(err)
-                    access_message = (
-                        "De sleutel uit Toegang heeft geen leestoegang tot deze repository."
-                    )
-                except UpdateError as err:
-                    repository_access = "unavailable"
-                    error = str(err)
-                    access_message = "Release-informatie is tijdelijk niet beschikbaar."
-            else:
-                error = "Voeg eerst een GitHub-toegangssleutel toe"
-                access_message = "Voeg in Toegang een GitHub-toegangssleutel toe."
+        if token:
+            try:
+                release = await JoulinaAppStore(hass, repository, token).latest_release()
+                latest = release.version
+                release_url = release.release_url
+                repository_access = "available"
+            except RepositoryAccessError as err:
+                repository_access = "denied"
+                error = str(err)
+                access_message = "De sleutel uit Toegang heeft geen leestoegang tot deze repository."
+            except UpdateError as err:
+                repository_access = "unavailable"
+                error = str(err)
+                access_message = "Release-informatie is tijdelijk niet beschikbaar."
+        else:
+            error = "Voeg eerst een GitHub-toegangssleutel toe"
+            access_message = "Voeg in Toegang een GitHub-toegangssleutel toe."
 
         latest_version = AwesomeVersion(normalize_version(latest))
         installed_version = AwesomeVersion(normalize_version(installed))
@@ -665,7 +662,7 @@ def _register_services(hass: HomeAssistant) -> None:
                 "launch_path": connection.get("launch_path"),
                 "repository_access": repository_access,
                 "access_message": access_message,
-                "token_configured": bool(token) or browser_extension,
+                "token_configured": bool(token),
                 "connected": repository_access == "available",
                 "error": error,
             }

@@ -69,6 +69,13 @@ def safe_relative(base: Path, relative: str) -> Path:
     return path
 
 
+def resolve_ui_asset(component_root: Path, relative: str) -> Path:
+    """Resolve one GUI asset from the Core-owned component bundle."""
+    component_root = component_root.resolve()
+    root = component_root if relative.startswith("brand/") else component_root / "www"
+    return safe_relative(root.resolve(), relative)
+
+
 def discover() -> dict[str, tuple[Path, dict[str, Any]]]:
     """Discover module contracts from installed and verified Joulina apps."""
     found: dict[str, tuple[Path, dict[str, Any]]] = {}
@@ -260,6 +267,38 @@ def start_gateway(
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, _format: str, *_args: Any) -> None:
             return
+
+        def send_ui(self, relative: str) -> None:
+            component_root = Path("/bootstrap/joulina_app_store")
+            try:
+                target = resolve_ui_asset(component_root, relative)
+            except ValueError:
+                self.send_json(404, {"ok": False, "error": "not_found"})
+                return
+            if not target.is_file():
+                self.send_json(404, {"ok": False, "error": "not_found"})
+                return
+            content_types = {
+                ".js": "text/javascript; charset=utf-8",
+                ".css": "text/css; charset=utf-8",
+                ".html": "text/html; charset=utf-8",
+                ".png": "image/png",
+                ".svg": "image/svg+xml",
+            }
+            payload = target.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", content_types.get(target.suffix, "application/octet-stream"))
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_GET(self) -> None:
+            path = urlparse(self.path).path
+            if path.startswith("/ui/"):
+                self.send_ui(path.removeprefix("/ui/"))
+                return
+            self.send_json(404, {"ok": False, "error": "not_found"})
 
         def send_json(self, status: int, body: dict[str, Any]) -> None:
             payload = json.dumps(body).encode()
