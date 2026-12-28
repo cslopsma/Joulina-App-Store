@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import io
+import json
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -42,6 +44,22 @@ parse_release = STORE_MODULE.parse_release
 verify_archive = STORE_MODULE.verify_archive
 
 REPOSITORY = "owner/private-repo"
+
+
+def test_core_versions_are_synchronized() -> None:
+    """Keep the add-on and both integration copies on one Core version."""
+    root = Path(__file__).parents[1]
+    component = root / "custom_components" / "joulina_app_store"
+    bootstrap = root / "joulina_apps" / "rootfs" / "bootstrap" / "joulina_app_store"
+    config = (root / "joulina_apps" / "config.yaml").read_text(encoding="utf-8")
+    versions = {
+        json.loads((component / "manifest.json").read_text(encoding="utf-8"))["version"],
+        json.loads((bootstrap / "manifest.json").read_text(encoding="utf-8"))["version"],
+        re.search(r'^VERSION = "([^"]+)"$', (component / "const.py").read_text(), re.MULTILINE).group(1),
+        re.search(r'^VERSION = "([^"]+)"$', (bootstrap / "const.py").read_text(), re.MULTILINE).group(1),
+        re.search(r'^version: "([^"]+)"$', config, re.MULTILINE).group(1),
+    }
+    assert len(versions) == 1
 
 
 class FakeConfig:
