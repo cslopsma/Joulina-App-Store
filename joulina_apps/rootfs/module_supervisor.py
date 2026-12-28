@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 COMPONENTS = Path("/config/custom_components")
+APP_RUNTIME_ROOT = Path("/config/.joulina_core/apps")
 RUNTIME_ROOT = Path("/data/joulina_modules")
 STATUS_PATH = Path("/config/.joulina_core/modules.json")
 GATEWAY_TOKEN_PATH = Path("/config/.joulina_core/gateway-token")
@@ -76,18 +77,27 @@ def resolve_ui_asset(component_root: Path, relative: str) -> Path:
         parts = relative.split("/", 2)
         if len(parts) != 3 or SAFE_NAME.fullmatch(parts[1]) is None:
             raise ValueError("invalid app UI path")
-        app_root = safe_relative(COMPONENTS.resolve(), parts[1]).resolve()
+        candidates = (
+            safe_relative(APP_RUNTIME_ROOT.resolve(), parts[1]),
+            safe_relative(COMPONENTS.resolve(), parts[1]),
+        )
+        app_root = next(
+            (candidate for candidate in candidates if candidate.is_dir()),
+            candidates[-1],
+        )
         return safe_relative((app_root / "www").resolve(), parts[2])
     root = component_root if relative.startswith("brand/") else component_root / "www"
     return safe_relative(root.resolve(), relative)
 
 
 def discover() -> dict[str, tuple[Path, dict[str, Any]]]:
-    """Discover module contracts from installed and verified Joulina apps."""
+    """Discover modules from Core-runtime apps and legacy HA adapters."""
     found: dict[str, tuple[Path, dict[str, Any]]] = {}
-    if not COMPONENTS.is_dir():
-        return found
-    for manifest_path in COMPONENTS.glob("joulina_*/manifest.json"):
+    manifests = []
+    for root in (COMPONENTS, APP_RUNTIME_ROOT):
+        if root.is_dir():
+            manifests.extend(root.glob("joulina_*/manifest.json"))
+    for manifest_path in manifests:
         try:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
             contract = manifest.get("joulina") or {}
@@ -135,7 +145,6 @@ def validate_requirements(path: Path) -> None:
 
 def prepare_environment(source: Path, spec: dict[str, Any]) -> tuple[Path, Path]:
     """Create a persistent module-specific venv and install release requirements."""
-    key = f"{spec['owner']}.{spec['id']}"
     runtime = RUNTIME_ROOT / spec["owner"] / spec["id"]
     runtime.mkdir(parents=True, exist_ok=True)
     venv_dir = runtime / ".venv"
@@ -152,7 +161,15 @@ def prepare_environment(source: Path, spec: dict[str, Any]) -> tuple[Path, Path]
         digest = hashlib.sha256(requirement_path.read_bytes()).hexdigest()
         if not marker.is_file() or marker.read_text().strip() != digest:
             subprocess.run(
-                [str(python), "-m", "pip", "install", "--disable-pip-version-check", "-r", str(requirement_path)],
+                [
+                    str(python),
+                    "-m",
+                    "pip",
+                    "install",
+                    "--disable-pip-version-check",
+                    "-r",
+                    str(requirement_path),
+                ],
                 check=True,
             )
             marker.write_text(digest)
@@ -232,7 +249,12 @@ def call_module(
     key = f"{owner}.{module_id}"
     module = running.get(key)
     process = module.process if module else None
-    if process is None or process.poll() is not None or process.stdin is None or process.stdout is None:
+    if (
+        process is None
+        or process.poll() is not None
+        or process.stdin is None
+        or process.stdout is None
+    ):
         raise RuntimeError("Runtime module is not running")
     request = {"operation": operation, "payload": payload}
     with module.request_lock:
@@ -293,7 +315,10 @@ def start_gateway(
             }
             payload = target.read_bytes()
             self.send_response(200)
-            self.send_header("Content-Type", content_types.get(target.suffix, "application/octet-stream"))
+            self.send_header(
+                "Content-Type",
+                content_types.get(target.suffix, "application/octet-stream"),
+            )
             self.send_header("Content-Length", str(len(payload)))
             self.send_header("Cache-Control", "no-cache")
             self.end_headers()
@@ -346,7 +371,11 @@ def start_gateway(
 
     server = ThreadingHTTPServer((GATEWAY_HOST, GATEWAY_PORT), Handler)
     server.gateway_token = ensure_gateway_token()
-    threading.Thread(target=server.serve_forever, name="joulina-module-gateway", daemon=True).start()
+    threading.Thread(
+        target=server.serve_forever,
+        name="joulina-module-gateway",
+        daemon=True,
+    ).start()
     log(f"module gateway listening on {GATEWAY_HOST}:{GATEWAY_PORT}")
     return server
 

@@ -298,6 +298,50 @@ def test_verify_archive_rejects_checksum_mismatch() -> None:
         )
 
 
+def test_core_runtime_package_installs_without_ha_adapter(tmp_path) -> None:
+    """A pure Core app has no HA Python package or restart requirement."""
+    payload = archive_bytes(
+        {
+            "manifest.json": json.dumps(
+                {
+                    "domain": "joulina_example",
+                    "name": "Example",
+                    "version": "1.0.0",
+                    "joulina": {
+                        "runtime": "joulina_core",
+                        "modules": [
+                            {
+                                "id": "engine",
+                                "version": "1.0.0",
+                                "entrypoint": "joulina_modules/engine/main.py",
+                            }
+                        ],
+                    },
+                }
+            ).encode(),
+            "joulina_modules/engine/main.py": b"print('ready')\n",
+        }
+    )
+    asset_name = "custom-joulina-app.zip"
+    checksums = f"{hashlib.sha256(payload).hexdigest()}  {asset_name}"
+    archive = verify_archive(payload, checksums, asset_name)
+    store = JoulinaAppStore(FakeHass(tmp_path), REPOSITORY, "key")
+
+    result = store._install_archive(archive, "1.0.0")
+
+    assert result.domain == "joulina_example"
+    assert result.core_runtime is True
+    assert result.restart_required is False
+    assert (
+        tmp_path
+        / ".joulina_core"
+        / "apps"
+        / "joulina_example"
+        / "manifest.json"
+    ).is_file()
+    assert not (tmp_path / "custom_components" / "joulina_example").exists()
+
+
 def test_verify_archive_rejects_unsafe_paths() -> None:
     """ZIP traversal paths are rejected before extraction."""
     payload = archive_bytes(

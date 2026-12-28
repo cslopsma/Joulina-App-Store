@@ -12,6 +12,8 @@ Apps communicate through versioned Home Assistant services, events, entities, or
 
 ## Manifest contract
 
+New ecosystem products should declare `runtime: "joulina_core"`. These products are installed below `/config/.joulina_core/apps/<domain>`, may omit `__init__.py`, and are governed entirely by the already-loaded generic Core adapter. Their first install and all module/dependency/UI updates do not restart Home Assistant.
+
 An app may declare a `joulina` object in its `manifest.json`:
 
 ```json
@@ -20,6 +22,7 @@ An app may declare a `joulina` object in its `manifest.json`:
   "name": "Joulina Example",
   "version": "1.0.0",
   "joulina": {
+    "runtime": "joulina_core",
     "provides": [
       {
         "capability": "presence",
@@ -41,7 +44,9 @@ An app may declare a `joulina` object in its `manifest.json`:
 }
 ```
 
-Apps without a `joulina` contract remain valid standalone apps but cannot participate in dependency resolution or capability discovery.
+Apps without a `joulina` contract remain valid standalone legacy apps but cannot participate in dependency resolution or capability discovery.
+
+For `runtime: "joulina_core"`, Core owns lifecycle and Home Assistant presentation. The package owns business logic, module requirements, UI assets, operations, capabilities, configuration schema, and entity/device snapshots. It must not add HA Python adapter files, HA platform files, or integration-specific service registration.
 
 ## Resolution rules
 

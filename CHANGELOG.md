@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.36
+
+- Add `joulina_core` packages that install outside Home Assistant `custom_components`, including first install, update, rollback, and uninstall without a HA restart.
+- Discover Core-runtime modules and UI assets from `.joulina_core/apps` before legacy HA adapter packages.
+- Add the Beheeracties toggle to the Add-ons view so installed Joulina add-ons expose rollback and uninstall controls.
+
 ## 1.7.35
 
 - Classify app archives before installation so module, frontend, and release-version-only updates hot reload without a Home Assistant restart.

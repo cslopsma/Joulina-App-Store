@@ -26,6 +26,7 @@ MAX_RELEASE_BYTES = 20 * 1024 * 1024
 MAX_CHECKSUM_BYTES = 64 * 1024
 DOWNLOAD_CHUNK_BYTES = 64 * 1024
 DOMAIN_PREFIX = "joulina_"
+CORE_RUNTIME_KIND = "joulina_core"
 HOT_UPDATE_ROOTS = ("joulina_modules", "www", "brand")
 HA_MANIFEST_METADATA_ONLY = {
     "documentation",
@@ -145,6 +146,7 @@ class InstallResult:
     launch_path: str
     contract: dict[str, Any] | None = None
     restart_required: bool = True
+    core_runtime: bool = False
 
 
 def normalize_version(value: str) -> str:
@@ -213,10 +215,18 @@ def verify_archive(payload: bytes, checksum: str, asset_name: str) -> zipfile.Zi
     except zipfile.BadZipFile as err:
         raise UpdateError("Release asset is not a valid ZIP") from err
 
-    if "manifest.json" not in names or "__init__.py" not in names:
-        raise UpdateError("Release ZIP does not contain the Joulina component root")
+    if "manifest.json" not in names:
+        raise UpdateError("Release ZIP does not contain manifest.json")
     if any(Path(name).is_absolute() or ".." in Path(name).parts for name in names):
         raise UpdateError("Release ZIP contains an unsafe path")
+    try:
+        manifest = json.loads(archive.read("manifest.json").decode("utf-8-sig"))
+    except (KeyError, UnicodeDecodeError, ValueError) as err:
+        raise UpdateError("Release manifest is invalid") from err
+    contract = manifest.get("joulina") or {}
+    core_runtime = isinstance(contract, dict) and contract.get("runtime") == CORE_RUNTIME_KIND
+    if "__init__.py" not in names and not core_runtime:
+        raise UpdateError("Release ZIP does not contain the Joulina component root")
     return archive
 
 
@@ -467,7 +477,15 @@ class JoulinaAppStore:
             if normalize_version(str(manifest.get("version", ""))) != normalize_version(version):
                 raise UpdateError("Downloaded manifest version does not match the release tag")
 
-            component_dir = work_root / domain
+            core_runtime = (
+                isinstance(manifest.get("joulina"), dict)
+                and manifest["joulina"].get("runtime") == CORE_RUNTIME_KIND
+            )
+            component_dir = (
+                Path(self.hass.config.path(".joulina_core", "apps", domain))
+                if core_runtime
+                else work_root / domain
+            )
             backups_dir = Path(self.hass.config.path("backups", domain))
             backup_dir = backups_dir / f"{version}-{utcnow().strftime('%Y%m%d-%H%M%S-%f')}"
 
@@ -479,7 +497,9 @@ class JoulinaAppStore:
                 if stale_dir != work_dir and stale_dir.is_dir():
                     shutil.rmtree(stale_dir, ignore_errors=True)
 
-            restart_required = archive_requires_restart(component_dir, work_dir)
+            restart_required = (
+                False if core_runtime else archive_requires_restart(component_dir, work_dir)
+            )
             if component_dir.exists():
                 backups_dir.mkdir(parents=True, exist_ok=True)
                 shutil.copytree(component_dir, backup_dir)
@@ -504,6 +524,7 @@ class JoulinaAppStore:
                 launch_path=launch_path,
                 contract=dict(manifest["joulina"]) if contract else None,
                 restart_required=restart_required,
+                core_runtime=core_runtime,
             )
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)

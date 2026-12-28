@@ -28,14 +28,25 @@ def test_resolve_ui_asset_stays_in_core_bundle(tmp_path) -> None:
     (component / "www" / "app.js").write_text("export {};\n")
     (component / "brand" / "icon.png").write_bytes(b"png")
 
-    assert MODULE.resolve_ui_asset(component, "app.js") == (component / "www" / "app.js").resolve()
-    assert MODULE.resolve_ui_asset(component, "brand/icon.png") == (component / "brand" / "icon.png").resolve()
+    assert MODULE.resolve_ui_asset(component, "app.js") == (
+        component / "www" / "app.js"
+    ).resolve()
+    assert MODULE.resolve_ui_asset(component, "brand/icon.png") == (
+        component / "brand" / "icon.png"
+    ).resolve()
     MODULE.COMPONENTS = tmp_path
+    MODULE.APP_RUNTIME_ROOT = tmp_path / "core-apps"
     app = tmp_path / "joulina_chromium_bridge"
     (app / "www").mkdir(parents=True)
     (app / "www" / "bridge.js").write_text("export {};\n")
     assert MODULE.resolve_ui_asset(component, "apps/joulina_chromium_bridge/bridge.js") == (
         app / "www" / "bridge.js"
+    ).resolve()
+    runtime_app = MODULE.APP_RUNTIME_ROOT / "joulina_chromium_bridge"
+    (runtime_app / "www").mkdir(parents=True)
+    (runtime_app / "www" / "bridge.js").write_text("export {runtime: true};\n")
+    assert MODULE.resolve_ui_asset(component, "apps/joulina_chromium_bridge/bridge.js") == (
+        runtime_app / "www" / "bridge.js"
     ).resolve()
     try:
         MODULE.resolve_ui_asset(component, "../secrets.json")
@@ -74,6 +85,38 @@ def test_discover_accepts_declared_safe_module(tmp_path) -> None:
     assert discovered["joulina_tracking.engine"][1]["owner"] == "joulina_tracking"
 
 
+def test_discover_accepts_core_runtime_app_without_ha_adapter(tmp_path) -> None:
+    """Core runtime apps are discovered outside custom_components."""
+    runtime_root = tmp_path / "core-apps"
+    app = runtime_root / "joulina_example"
+    module_dir = app / "joulina_modules" / "engine"
+    module_dir.mkdir(parents=True)
+    (app / "manifest.json").write_text(
+        json.dumps(
+            {
+                "domain": "joulina_example",
+                "joulina": {
+                    "runtime": "joulina_core",
+                    "modules": [
+                        {
+                            "id": "engine",
+                            "entrypoint": "joulina_modules/engine/main.py",
+                        }
+                    ],
+                },
+            }
+        )
+    )
+    (module_dir / "main.py").write_text("print('ready')\n")
+    MODULE.COMPONENTS = tmp_path / "custom-components"
+    MODULE.APP_RUNTIME_ROOT = runtime_root
+
+    discovered = MODULE.discover()
+
+    assert list(discovered) == ["joulina_example.engine"]
+    assert discovered["joulina_example.engine"][0] == app
+
+
 def test_discover_rejects_unsafe_entrypoint(tmp_path) -> None:
     component = tmp_path / "joulina_tracking"
     component.mkdir()
@@ -90,6 +133,7 @@ def test_discover_rejects_unsafe_entrypoint(tmp_path) -> None:
         )
     )
     MODULE.COMPONENTS = tmp_path
+    MODULE.APP_RUNTIME_ROOT = tmp_path / "core-apps"
 
     assert MODULE.discover() == {}
 

@@ -240,7 +240,14 @@ class JoulinaAppStore extends HTMLElement {
     return `
       <section class="page-heading">
         <div><span class="eyebrow">Home Assistant</span><h1>Joulina-add-ons</h1></div>
-        <button class="icon-button" data-action="refresh" title="Vernieuwen" aria-label="Vernieuwen"><ha-icon icon="mdi:refresh"></ha-icon></button>
+        <div class="page-tools">
+          <label class="admin-toggle" title="Toon herstel- en verwijderacties">
+            <input type="checkbox" data-action="toggle-admin-actions" ${this._showAdminActions ? "checked" : ""}>
+            <span class="toggle-track"><i></i></span>
+            <span>Beheeracties</span>
+          </label>
+          <button class="icon-button" data-action="refresh" title="Vernieuwen" aria-label="Vernieuwen"><ha-icon icon="mdi:refresh"></ha-icon></button>
+        </div>
       </section>
       <div class="catalog-section"><div class="section-title"><h2>Add-ons</h2><span>Private catalogus</span></div>
         ${catalogError ? `<div class="notice"><strong>Private catalogus niet geladen</strong><p>${this.escape(catalogError)}</p></div>` : ""}

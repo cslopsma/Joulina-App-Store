@@ -155,16 +155,27 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return not loaded or await hass.config_entries.async_unload_platforms(entry, loaded)
 
 
+def _installed_manifest_sync(hass: HomeAssistant, domain: str | None) -> dict[str, Any] | None:
+    """Read an app manifest from Core runtime storage or legacy HA storage."""
+    if not domain:
+        return None
+    candidates = (
+        Path(hass.config.path(".joulina_core", "apps", domain, "manifest.json")),
+        Path(hass.config.path("custom_components", domain, "manifest.json")),
+    )
+    for manifest_path in candidates:
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        return manifest if isinstance(manifest, dict) else None
+    return None
+
+
 def _installed_version_sync(hass: HomeAssistant, domain: str | None) -> str:
     """Read an installed Joulina app version outside the event loop."""
-    if not domain:
-        return "0.0.0"
-    manifest_path = Path(hass.config.path("custom_components", domain, "manifest.json"))
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return "0.0.0"
-    return str(manifest.get("version") or "0.0.0")
+    manifest = _installed_manifest_sync(hass, domain)
+    return str(manifest.get("version") or "0.0.0") if manifest else "0.0.0"
 
 
 async def _installed_version(hass: HomeAssistant, domain: str | None) -> str:
@@ -227,12 +238,8 @@ def _installed_contract_sync(
     hass: HomeAssistant, domain: str | None
 ) -> dict[str, Any] | None:
     """Read the installed app's optional Joulina communication contract."""
-    if not domain:
-        return None
-    manifest_path = Path(hass.config.path("custom_components", domain, "manifest.json"))
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
+    manifest = _installed_manifest_sync(hass, domain)
+    if not manifest:
         return None
     contract = manifest.get("joulina")
     return dict(contract) if isinstance(contract, dict) and contract else None
@@ -261,11 +268,20 @@ def _contracts_match(installed: dict[str, Any] | None, expected: dict[str, Any])
         return False
 
 
+def _installed_component_path_sync(hass: HomeAssistant, domain: str) -> Path:
+    """Return the active Core-runtime or legacy Home Assistant app directory."""
+    candidates = (
+        Path(hass.config.path(".joulina_core", "apps", domain)),
+        Path(hass.config.path("custom_components", domain)),
+    )
+    return next((path for path in candidates if path.is_dir()), candidates[-1])
+
+
 def _uninstall_component_sync(hass: HomeAssistant, domain: str) -> str | None:
     """Back up and remove one installed Joulina component for later restoration."""
     if re.fullmatch(r"joulina_[a-z0-9_]+", domain) is None or domain == DOMAIN:
         raise HomeAssistantError("Invalid Joulina app domain")
-    component = Path(hass.config.path("custom_components", domain))
+    component = _installed_component_path_sync(hass, domain)
     if not component.is_dir():
         raise HomeAssistantError(f"Joulina app {domain} is not installed")
     manifest_path = component / "manifest.json"
@@ -333,7 +349,15 @@ def _rollback_sync(hass: HomeAssistant, domain: str) -> str:
     if manifest.get("domain") != domain:
         raise HomeAssistantError("Rollback manifest does not match the app")
 
-    component = Path(hass.config.path("custom_components", domain))
+    core_runtime = (
+        isinstance(manifest.get("joulina"), dict)
+        and manifest["joulina"].get("runtime") == "joulina_core"
+    )
+    component = (
+        Path(hass.config.path(".joulina_core", "apps", domain))
+        if core_runtime
+        else Path(hass.config.path("custom_components", domain))
+    )
     safety = Path(hass.config.path("backups", domain, f"rollback-{backups[-1]}"))
     shutil.rmtree(safety, ignore_errors=True)
     if component.exists():
@@ -723,7 +747,10 @@ def _register_services(hass: HomeAssistant) -> None:
                 "installed_version": installed,
                 "installed_contract": installed_contract,
                 "installed_contract_compatible": installed_contract_compatible,
-                "runtime_loaded": bool(domain and domain in hass.config.components),
+                "runtime_loaded": bool(
+                    (connection.get("joulina") or {}).get("runtime") == "joulina_core"
+                    or (domain and domain in hass.config.components)
+                ),
                 "contract_health": {
                     "healthy": not missing_services,
                     "missing_services": missing_services,
@@ -821,12 +848,21 @@ def _register_services(hass: HomeAssistant) -> None:
     async def _rollback_app(call: ServiceCall) -> dict[str, Any]:
         domain = str(call.data["domain"]).strip()
         version = await hass.async_add_executor_job(_rollback_sync, hass, domain)
-        hass.data[DATA_RESTART_REQUIRED] = True
+        manifest = await hass.async_add_executor_job(
+            _installed_manifest_sync, hass, domain
+        )
+        restart_required = not bool(
+            isinstance(manifest, dict)
+            and isinstance(manifest.get("joulina"), dict)
+            and manifest["joulina"].get("runtime") == "joulina_core"
+        )
+        if restart_required:
+            hass.data[DATA_RESTART_REQUIRED] = True
         return {
             "success": True,
             "domain": domain,
             "version": version,
-            "restart_required": True,
+            "restart_required": restart_required,
         }
     async def _uninstall_app(call: ServiceCall) -> dict[str, Any]:
         """Remove one app while blocking installed consumers of its capabilities."""
@@ -871,17 +907,27 @@ def _register_services(hass: HomeAssistant) -> None:
                 "De app wordt nog gebruikt: " + ", ".join(sorted(blockers))
             )
 
+        installed_manifest = await hass.async_add_executor_job(
+            _installed_manifest_sync, hass, domain
+        )
+        core_runtime = bool(
+            isinstance(installed_manifest, dict)
+            and isinstance(installed_manifest.get("joulina"), dict)
+            and installed_manifest["joulina"].get("runtime") == "joulina_core"
+        )
         for config_entry in hass.config_entries.async_entries(domain):
             await hass.config_entries.async_remove(config_entry.entry_id)
         backup = await hass.async_add_executor_job(
             _uninstall_component_sync, hass, domain
         )
-        hass.data[DATA_RESTART_REQUIRED] = True
+        restart_required = not core_runtime
+        if restart_required:
+            hass.data[DATA_RESTART_REQUIRED] = True
         return {
             "success": True,
             "domain": domain,
             "backup": backup,
-            "restart_required": True,
+            "restart_required": restart_required,
         }
     async def _call_capability(call: ServiceCall) -> dict[str, Any]:
         """Route one approved consumer request to a versioned capability endpoint."""
@@ -999,7 +1045,11 @@ def _register_services(hass: HomeAssistant) -> None:
         )
         auto_configured = False
         activation_pending = False
-        if result.contract and result.contract.get("auto_config") is True:
+        if (
+            result.contract
+            and result.contract.get("auto_config") is True
+            and not result.core_runtime
+        ):
             if result.domain in hass.config.components:
                 auto_configured = await _auto_configure_domain(hass, result.domain)
             else:
@@ -1010,6 +1060,7 @@ def _register_services(hass: HomeAssistant) -> None:
             "domain": result.domain,
             "auto_configured": auto_configured,
             "activation_pending": activation_pending,
+            "core_runtime": result.core_runtime,
             "backup": str(result.backup_path) if result.backup_path else None,
             "restart_required": result.restart_required,
         }

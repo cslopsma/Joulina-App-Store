@@ -65,6 +65,7 @@ def validate_catalog(data: Any) -> tuple[str, list[dict[str, Any]]]:
         if runtime not in {
             "home_assistant",
             "home_assistant_addon",
+            "joulina_core",
             "joulina_addon",
             "browser_extension",
         }:
