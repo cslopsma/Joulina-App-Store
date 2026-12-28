@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.57
+
+- Forward pairing correlation IDs to the Bridge runtime so plugin and add-on diagnostics can identify the same request safely.
+
 ## 1.7.56
 
 - Start missing runtime modules on the first gateway call so live add-on updates cannot leave pairing unavailable.
