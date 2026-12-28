@@ -48,6 +48,20 @@ verify_archive = STORE_MODULE.verify_archive
 REPOSITORY = "owner/private-repo"
 
 
+def test_store_exposes_safe_logs_view() -> None:
+    """Core exposes module/app logs without requiring product-owned UI duplication."""
+    root = Path(__file__).parents[1] / "custom_components" / "joulina_app_store"
+    app_js = (root / "www" / "app.js").read_text(encoding="utf-8")
+    init_py = (root / "__init__.py").read_text(encoding="utf-8")
+
+    assert 'data-view="logs"' in app_js
+    assert 'renderLogs()' in app_js
+    assert 'get_logs' in app_js
+    assert 'copy-logs' in app_js
+    assert 'async def _get_logs' in init_py
+    assert 'call_runtime_module_request' in init_py
+
+
 def test_store_exposes_action_errors_and_refresh_state() -> None:
     """Update and refresh actions cannot silently fail in the shared shell."""
     app_js = (

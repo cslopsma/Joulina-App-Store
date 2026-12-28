@@ -775,6 +775,51 @@ def _register_services(hass: HomeAssistant) -> None:
             raise HomeAssistantError(str(err)) from err
         return {"success": True, **result}
 
+    async def _get_logs(call: ServiceCall) -> dict[str, Any]:
+        limit = max(20, min(500, int(call.data.get("limit") or 200)))
+        logs: list[dict[str, Any]] = []
+        supervisor_path = Path(hass.config.path(".joulina_core", "supervisor.log.json"))
+        try:
+            core_records = json.loads(
+                await hass.async_add_executor_job(supervisor_path.read_text, "utf-8")
+            )
+        except (OSError, ValueError):
+            core_records = []
+        if isinstance(core_records, list):
+            logs.extend(record for record in core_records if isinstance(record, dict))
+
+        modules = await hass.async_add_executor_job(_core_modules_sync, hass)
+        for module in modules:
+            owner = str(module.get("owner") or "")
+            module_id = str(module.get("id") or "")
+            logs.append({
+                "timestamp": time.time(),
+                "source": f"{owner}.{module_id}",
+                "owner": owner,
+                "level": "error" if module.get("state") == "error" else "info",
+                "event": "module_status",
+                "message": str(module.get("error") or f"state={module.get('state')} pid={module.get('pid') or '-'}"),
+            })
+            if module.get("state") != "running":
+                continue
+            try:
+                status = await _call_runtime_module_request(
+                    hass, owner, module_id, "status", {}
+                )
+                diagnostics = status.get("diagnostics") if isinstance(status, dict) else []
+                if isinstance(diagnostics, list):
+                    for record in diagnostics:
+                        if isinstance(record, dict):
+                            logs.append({
+                                **record,
+                                "source": f"{owner}.{module_id}",
+                                "owner": owner,
+                            })
+            except HomeAssistantError:
+                continue
+        logs.sort(key=lambda item: float(item.get("timestamp") or 0), reverse=True)
+        return {"logs": logs[:limit], "generated_at": time.time()}
+
     async def _get_store(call: ServiceCall) -> dict[str, Any]:
         entry = _store_entry(hass)
         custom = _custom_repositories(entry)
@@ -1633,6 +1678,15 @@ def _register_services(hass: HomeAssistant) -> None:
             "dependency_order": resolution.order,
         }
 
+    if not hass.services.has_service(DOMAIN, "get_logs"):
+        async_register_admin_service(
+            hass,
+            DOMAIN,
+            "get_logs",
+            _get_logs,
+            schema=vol.Schema({vol.Optional("limit", default=200): int}),
+            supports_response=SupportsResponse.ONLY,
+        )
     if not hass.services.has_service(DOMAIN, "get_store"):
         async_register_admin_service(
             hass,

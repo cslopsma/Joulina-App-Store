@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.58
+
+- Add a dedicated Logs Store section above Settings for Core supervisor, installed runtime modules, and app-owned diagnostics.
+- Support source/level filters, search, live refresh, and copying without exposing secret pairing material.
+
 ## 1.7.57
 
 - Forward pairing correlation IDs to the Bridge runtime so plugin and add-on diagnostics can identify the same request safely.

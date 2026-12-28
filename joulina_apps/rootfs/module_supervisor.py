@@ -26,6 +26,7 @@ COMPONENTS = Path("/config/custom_components")
 APP_RUNTIME_ROOT = Path("/config/.joulina_core/apps")
 RUNTIME_ROOT = Path("/data/joulina_modules")
 STATUS_PATH = Path("/config/.joulina_core/modules.json")
+LOG_PATH = Path("/config/.joulina_core/supervisor.log.json")
 GATEWAY_TOKEN_PATH = Path("/config/.joulina_core/gateway-token")
 POLL_SECONDS = 3
 RESTART_DELAY_SECONDS = 10
@@ -62,6 +63,25 @@ class RunningModule:
 
 def log(message: str) -> None:
     print(f"[joulina-core-modules] {message}", flush=True)
+    try:
+        records = json.loads(LOG_PATH.read_text(encoding="utf-8")) if LOG_PATH.is_file() else []
+    except (OSError, ValueError):
+        records = []
+    records.append({
+        "timestamp": time.time(),
+        "source": "core.supervisor",
+        "owner": "joulina_core",
+        "level": "error" if "error" in message.lower() or "exit" in message.lower() else "info",
+        "event": "supervisor",
+        "message": message[:1000],
+    })
+    try:
+        LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        temp = LOG_PATH.with_suffix(".tmp")
+        temp.write_text(json.dumps(records[-500:]), encoding="utf-8")
+        temp.replace(LOG_PATH)
+    except OSError:
+        pass
 
 
 def safe_relative(base: Path, relative: str) -> Path:

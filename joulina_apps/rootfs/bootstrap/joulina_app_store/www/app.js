@@ -6,8 +6,12 @@ class JoulinaAppStore extends HTMLElement {
   constructor() {
     super();
     const requestedView = new URLSearchParams(window.location.search).get("view");
-    this.view = ["apps", "addons", "access", "settings"].includes(requestedView) ? requestedView : "apps";
+    this.view = ["apps", "addons", "access", "logs", "settings"].includes(requestedView) ? requestedView : "apps";
     this.state = this.restoreState() || { loading: true, busy: false, apps: [], repositories: [], auth: {}, capabilities: {}, capability_grants: [], core_modules: [] };
+    this._logs = [];
+    this._logFilter = "all";
+    this._logQuery = "";
+    this._logErrorsOnly = false;
     this.loading = false;
     this._showAdminActions = false;
     this._error = "";
@@ -451,6 +455,19 @@ class JoulinaAppStore extends HTMLElement {
     `;
   }
 
+  renderLogs() {
+    const sources = ["all", ...new Set(this._logs.map((item) => item.source || item.owner || "unknown").filter(Boolean))];
+    const query = this._logQuery.toLowerCase();
+    const visible = this._logs.filter((item) =>
+      (this._logFilter === "all" || (item.source || item.owner) === this._logFilter)
+      && (!this._logErrorsOnly || item.level === "error")
+      && (!query || JSON.stringify(item).toLowerCase().includes(query))
+    );
+    return `<section class="page-heading"><div><span class="eyebrow">Diagnostiek</span><h1>Joulina-logs</h1><p>Core, runtime-supervisor en app-eigen modulelogs. Secrets zijn uitgesloten.</p></div><div class="page-tools"><button class="icon-button" data-action="copy-logs" title="Zichtbare logs kopiëren"><ha-icon icon="mdi:content-copy"></ha-icon></button><button class="secondary" data-action="refresh-logs"><ha-icon icon="mdi:refresh"></ha-icon> Vernieuwen</button></div></section>
+      <section class="log-toolbar"><label><span>Bron</span><select data-log-filter>${sources.map((source) => `<option value="${this.escape(source)}" ${this._logFilter === source ? "selected" : ""}>${source === "all" ? "Alle bronnen" : this.escape(source)}</option>`).join("")}</select></label><label class="log-search"><span>Zoeken</span><input data-log-query value="${this.escape(this._logQuery)}" placeholder="gebeurtenis, origin, fout…"></label><label class="log-errors"><input type="checkbox" data-log-errors ${this._logErrorsOnly ? "checked" : ""}><span>Alleen fouten</span></label></section>
+      <section class="log-list" aria-live="polite">${visible.length ? visible.map((item) => `<article class="log-row ${item.level === "error" ? "error" : ""}"><div class="log-time">${new Date(Number(item.timestamp || 0) * (Number(item.timestamp || 0) < 100000000000 ? 1000 : 1)).toLocaleString("nl-NL")}</div><div class="log-level">${this.escape(item.level || "info")}</div><div class="log-copy"><strong>${this.escape(item.source || item.owner || "core")}</strong><span>${this.escape(item.event || "log")}</span>${item.message ? `<p>${this.escape(item.message)}</p>` : ""}${item.error ? `<p class="log-error">${this.escape(item.error)}</p>` : ""}<small>${item.correlation_id ? `id=${this.escape(item.correlation_id)}` : ""}${item.origin ? ` · ${this.escape(item.origin)}` : ""}${item.extension_version ? ` · plugin=v${this.escape(item.extension_version)}` : ""}</small></div></article>`).join("") : `<div class="empty-repositories">Geen logs voldoen aan deze filters.</div>`}</section>`;
+  }
+
   renderSettings() {
     return `
       <section class="page-heading">
@@ -586,6 +603,21 @@ class JoulinaAppStore extends HTMLElement {
         .module-state.running { color:var(--success-color,#248257); background:color-mix(in srgb,var(--success-color,#248257) 12%,transparent); }
         .module-state.pending { color:var(--warning-color,#b47700); background:color-mix(in srgb,var(--warning-color,#e0a11b) 12%,transparent); }
         .module-state.failed { color:var(--error-color,#c83d3d); background:color-mix(in srgb,var(--error-color,#c83d3d) 12%,transparent); }
+        .log-toolbar { display:grid; grid-template-columns:minmax(180px,240px) minmax(260px,1fr) auto; gap:14px; align-items:end; padding:16px; margin-bottom:18px; border:1px solid var(--divider-color); background:var(--card-background-color); }
+        .log-toolbar select { width:100%; min-height:42px; padding:9px 10px; border:1px solid var(--divider-color); border-radius:4px; background:var(--primary-background-color); color:var(--primary-text-color); }
+        .log-errors { display:flex; align-items:center; gap:8px; min-height:42px; white-space:nowrap; }
+        .log-errors input { width:18px; min-height:18px; accent-color:#087f8c; }
+        .log-errors span { margin:0; }
+        .log-list { border-top:1px solid var(--divider-color); }
+        .log-row { display:grid; grid-template-columns:150px 64px minmax(0,1fr); gap:16px; padding:14px 0; border-bottom:1px solid var(--divider-color); font-size:12px; }
+        .log-row.error { box-shadow:inset 3px 0 var(--error-color,#c83d3d); padding-left:12px; }
+        .log-time,.log-copy small { color:var(--secondary-text-color); }
+        .log-level { text-transform:uppercase; font-weight:800; color:#087f8c; }
+        .log-row.error .log-level { color:var(--error-color,#c83d3d); }
+        .log-copy { display:grid; gap:4px; min-width:0; }
+        .log-copy p { margin:0; line-height:1.45; overflow-wrap:anywhere; }
+        .log-copy .log-error { color:var(--error-color,#c83d3d); }
+        .log-copy small { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; overflow-wrap:anywhere; }
         .repository-list { border-top:1px solid var(--divider-color); }
         .repository-row { display:flex; align-items:center; justify-content:space-between; gap:18px; min-height:76px; padding:15px 0; border-bottom:1px solid var(--divider-color); }
         .repository-row > div:first-child { display:grid; gap:4px; min-width:0; }
@@ -634,16 +666,33 @@ class JoulinaAppStore extends HTMLElement {
         productName: "Store",
         productKind: "Joulina Core",
         showBack: false,
-        productNavigation: `<button class="${this.view === "apps" ? "active" : ""}" data-view="apps"><ha-icon icon="mdi:view-grid-outline"></ha-icon> Apps</button><button class="${this.view === "addons" ? "active" : ""}" data-view="addons"><ha-icon icon="mdi:puzzle-outline"></ha-icon> Add-ons</button><button class="${this.view === "access" ? "active" : ""}" data-view="access"><ha-icon icon="mdi:shield-key-outline"></ha-icon> Toegang</button><button class="${this.view === "settings" ? "active" : ""}" data-view="settings"><ha-icon icon="mdi:cog-outline"></ha-icon> Instellingen</button>`,
+        productNavigation: `<button class="${this.view === "apps" ? "active" : ""}" data-view="apps"><ha-icon icon="mdi:view-grid-outline"></ha-icon> Apps</button><button class="${this.view === "addons" ? "active" : ""}" data-view="addons"><ha-icon icon="mdi:puzzle-outline"></ha-icon> Add-ons</button><button class="${this.view === "access" ? "active" : ""}" data-view="access"><ha-icon icon="mdi:shield-key-outline"></ha-icon> Toegang</button><button class="${this.view === "logs" ? "active" : ""}" data-view="logs"><ha-icon icon="mdi:text-box-search-outline"></ha-icon> Logs</button><button class="${this.view === "settings" ? "active" : ""}" data-view="settings"><ha-icon icon="mdi:cog-outline"></ha-icon> Instellingen</button>`,
         productFooter: "Apps en add-ons blijven lokaal beschikbaar, ook zonder internet.",
         headerAside: `Store ${this.escape(this.state.store_version || "—")} · Lokaal beheerd`,
-        content: `${this._toast ? `<div class="toast" role="status"><ha-icon icon="mdi:check-circle-outline"></ha-icon>${this.escape(this._toast)}</div>` : ""}${this._error ? `<div class="banner error"><span><strong>Actie niet voltooid.</strong> ${this.escape(this._error)}</span><button data-action="refresh"><ha-icon icon="mdi:refresh"></ha-icon> Opnieuw</button></div>` : ""}${this._refreshing ? `<div class="notice offline-notice"><strong>Catalogus controleren</strong><p>Lokale apps blijven beschikbaar terwijl updates op de achtergrond worden opgehaald.</p></div>` : ""}${this._confirmation ? `<div class="confirm-backdrop" data-confirm-backdrop><section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><h2 id="confirm-title">${this.escape(this._confirmation.title)}</h2><p>${this.escape(this._confirmation.message)}</p>${this._confirmation.optionalDependencies?.length ? `<div class="confirm-options"><strong>Optionele uitbreidingen</strong>${this._confirmation.optionalDependencies.map((item) => `<label><input type="checkbox" data-optional-repository="${this.escape(item.repository)}"><span><b>${this.escape(item.provider_name)}</b><small>${this.escape(item.reason || item.capability)}</small></span></label>`).join("")}</div>` : ""}<div class="confirm-actions"><button class="secondary" data-action="confirm-cancel">Annuleren</button><button class="primary ${this._confirmation.danger ? "danger" : ""}" data-confirm-accept data-action="confirm-accept">${this.escape(this._confirmation.confirmLabel || "Doorgaan")}</button></div></section></div>` : ""}${restart ? `<div class="banner"><span><strong>Herstart nodig.</strong> ${this.escape(this._restartReason || "Home Assistant moet de gewijzigde adapter laden.")}</span><button data-action="restart">Herstarten</button></div>` : ""}${this.state.loading ? `<div class="loading"><ha-circular-progress active></ha-circular-progress></div>` : this.view === "apps" ? this.renderApps() : this.view === "addons" ? this.renderAddons() : this.view === "access" ? this.renderAccess() : this.renderSettings()}`,
+        content: `${this._toast ? `<div class="toast" role="status"><ha-icon icon="mdi:check-circle-outline"></ha-icon>${this.escape(this._toast)}</div>` : ""}${this._error ? `<div class="banner error"><span><strong>Actie niet voltooid.</strong> ${this.escape(this._error)}</span><button data-action="refresh"><ha-icon icon="mdi:refresh"></ha-icon> Opnieuw</button></div>` : ""}${this._refreshing ? `<div class="notice offline-notice"><strong>Catalogus controleren</strong><p>Lokale apps blijven beschikbaar terwijl updates op de achtergrond worden opgehaald.</p></div>` : ""}${this._confirmation ? `<div class="confirm-backdrop" data-confirm-backdrop><section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><h2 id="confirm-title">${this.escape(this._confirmation.title)}</h2><p>${this.escape(this._confirmation.message)}</p>${this._confirmation.optionalDependencies?.length ? `<div class="confirm-options"><strong>Optionele uitbreidingen</strong>${this._confirmation.optionalDependencies.map((item) => `<label><input type="checkbox" data-optional-repository="${this.escape(item.repository)}"><span><b>${this.escape(item.provider_name)}</b><small>${this.escape(item.reason || item.capability)}</small></span></label>`).join("")}</div>` : ""}<div class="confirm-actions"><button class="secondary" data-action="confirm-cancel">Annuleren</button><button class="primary ${this._confirmation.danger ? "danger" : ""}" data-confirm-accept data-action="confirm-accept">${this.escape(this._confirmation.confirmLabel || "Doorgaan")}</button></div></section></div>` : ""}${restart ? `<div class="banner"><span><strong>Herstart nodig.</strong> ${this.escape(this._restartReason || "Home Assistant moet de gewijzigde adapter laden.")}</span><button data-action="restart">Herstarten</button></div>` : ""}${this.state.loading ? `<div class="loading"><ha-circular-progress active></ha-circular-progress></div>` : this.view === "apps" ? this.renderApps() : this.view === "addons" ? this.renderAddons() : this.view === "access" ? this.renderAccess() : this.view === "logs" ? this.renderLogs() : this.renderSettings()}`,
       })}
     `;
     bindJoulinaProductShell(this);
 
     this.querySelectorAll("[data-view]").forEach((button) => {
-      button.addEventListener("click", () => { this.view = button.dataset.view; this.render(); });
+      button.addEventListener("click", () => {
+        this.view = button.dataset.view;
+        this.render();
+        if (this.view === "logs") this.loadLogs();
+      });
+    });
+    this.querySelector("[data-log-filter]")?.addEventListener("change", (event) => {
+      this._logFilter = event.target.value;
+      this.render();
+    });
+    this.querySelector("[data-log-query]")?.addEventListener("input", (event) => {
+      this._logQuery = event.target.value;
+      this.render();
+      this.querySelector("[data-log-query]")?.focus();
+    });
+    this.querySelector("[data-log-errors]")?.addEventListener("change", (event) => {
+      this._logErrorsOnly = event.target.checked;
+      this.render();
     });
     this.querySelectorAll("[data-optional-repository]").forEach((checkbox) => {
       checkbox.addEventListener("change", () => {
@@ -872,6 +921,23 @@ class JoulinaAppStore extends HTMLElement {
     if (name === "open-key-page") { window.open(this.state.auth?.create_url, "_blank", "noopener,noreferrer"); return; }
     if (name === "request-access") { window.open(this.state.auth?.request_url, "_blank", "noopener,noreferrer"); return; }
     if (name === "reveal") { const input = this.querySelector('input[name="token"]'); if (input) input.type = input.type === "password" ? "text" : "password"; return; }
+    if (name === "refresh-logs") {
+      await this.loadLogs();
+      this._toast = "Logs vernieuwd";
+      this.render();
+      clearTimeout(this._toastTimer);
+      this._toastTimer = setTimeout(() => { this._toast = ""; this.render(); }, 2000);
+      return;
+    }
+    if (name === "copy-logs") {
+      const text = JSON.stringify(this._logs, null, 2);
+      await navigator.clipboard.writeText(text);
+      this._toast = "Logs gekopieerd";
+      this.render();
+      clearTimeout(this._toastTimer);
+      this._toastTimer = setTimeout(() => { this._toast = ""; this.render(); }, 2000);
+      return;
+    }
     if (name === "refresh") {
       this._error = "";
       await this.load({ quiet: true, refresh: true });
@@ -1001,6 +1067,17 @@ class JoulinaAppStore extends HTMLElement {
       this.render();
       return;
     }
+  }
+
+  async loadLogs() {
+    try {
+      const result = await this.call("get_logs", {limit: 300});
+      this._logs = result.logs || [];
+      this._error = "";
+    } catch (error) {
+      this._error = error?.message || "Logs laden is mislukt.";
+    }
+    this.render();
   }
 
   async refreshRuntimeStatus() {
