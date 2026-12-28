@@ -273,10 +273,17 @@ class BrowserRuntime:
 
     def _cleanup_temporary_runtime(self, owner: str, module_id: str) -> None:
         runtime = RUNTIME_ROOT / owner / module_id
-        for path in (runtime / "chrome-profile", runtime / "pip-cache", Path("/tmp/runtime-root")):
-            shutil.rmtree(path, ignore_errors=True)
-        profile = runtime / "chrome-profile"
-        profile.mkdir(parents=True, exist_ok=True)
+        shutil.rmtree(runtime / "pip-cache", ignore_errors=True)
+        shutil.rmtree(Path("/tmp/runtime-root"), ignore_errors=True)
+        status_path = runtime / "auth-status.json"
+        try:
+            completed = json.loads(status_path.read_text(encoding="utf-8")).get("state") == "completed"
+        except (OSError, ValueError):
+            completed = False
+        if completed:
+            shutil.rmtree(runtime / "chrome-profile", ignore_errors=True)
+            status_path.unlink(missing_ok=True)
+        (runtime / "chrome-profile").mkdir(parents=True, exist_ok=True)
 
     def _stop_sync(self) -> None:
         self._stop_splash()
@@ -298,10 +305,15 @@ class BrowserRuntime:
         self.state = "idle"
         if stopped_key:
             owner, module_id = stopped_key.split(".", 1)
-            shutil.rmtree(
-                RUNTIME_ROOT / owner / module_id / "chrome-profile",
-                ignore_errors=True,
-            )
+            runtime = RUNTIME_ROOT / owner / module_id
+            try:
+                completed = json.loads(
+                    (runtime / "auth-status.json").read_text(encoding="utf-8")
+                ).get("state") == "completed"
+            except (OSError, ValueError):
+                completed = False
+            if completed:
+                shutil.rmtree(runtime / "chrome-profile", ignore_errors=True)
         shutil.rmtree(Path("/tmp/runtime-root"), ignore_errors=True)
         for socket in (Path("/tmp/.X11-unix/X99"), Path("/tmp/.X99-lock")):
             socket.unlink(missing_ok=True)
@@ -312,10 +324,15 @@ class BrowserRuntime:
             self._stop_sync()
             if stopped_key:
                 owner, module_id = stopped_key.split(".", 1)
-                shutil.rmtree(
-                    RUNTIME_ROOT / owner / module_id / "chrome-profile",
-                    ignore_errors=True,
-                )
+                runtime = RUNTIME_ROOT / owner / module_id
+                try:
+                    completed = json.loads(
+                        (runtime / "auth-status.json").read_text(encoding="utf-8")
+                    ).get("state") == "completed"
+                except (OSError, ValueError):
+                    completed = False
+                if completed:
+                    shutil.rmtree(runtime / "chrome-profile", ignore_errors=True)
             shutil.rmtree(Path("/tmp/runtime-root"), ignore_errors=True)
             for socket in (Path("/tmp/.X11-unix/X99"), Path("/tmp/.X99-lock")):
                 socket.unlink(missing_ok=True)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.12
+
+- Preserve the local browser profile after failed module completion and clear it after successful auth completion.
+
 ## 1.7.11
 
 - Keep noVNC alive after app-module errors and retry internal websockify startup races.
