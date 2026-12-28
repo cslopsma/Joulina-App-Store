@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import shutil
 import time
 import zipfile
@@ -25,6 +26,78 @@ MAX_RELEASE_BYTES = 20 * 1024 * 1024
 MAX_CHECKSUM_BYTES = 64 * 1024
 DOWNLOAD_CHUNK_BYTES = 64 * 1024
 DOMAIN_PREFIX = "joulina_"
+HOT_UPDATE_ROOTS = ("joulina_modules", "www", "brand")
+HA_MANIFEST_METADATA_ONLY = {
+    "documentation",
+    "issue_tracker",
+    "joulina",
+    "version",
+}
+
+
+def _file_map(root: Path) -> dict[str, bytes]:
+    """Return archive component files suitable for restart classification."""
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts
+    }
+
+
+def _manifest_requires_restart(old: bytes, new: bytes) -> bool:
+    """Ignore version and dynamic Joulina contract changes in app manifests."""
+    try:
+        old_data = json.loads(old.decode("utf-8-sig"))
+        new_data = json.loads(new.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError):
+        return True
+    for key in HA_MANIFEST_METADATA_ONLY:
+        old_data.pop(key, None)
+        new_data.pop(key, None)
+    return old_data != new_data
+
+
+def _const_requires_restart(old: bytes, new: bytes) -> bool:
+    """Ignore a const.py change when only the release VERSION value changed."""
+    try:
+        pattern = r'(?m)^VERSION\s*=\s*["\'][^"\']+["\']\s*$'
+        old_normalized = re.sub(pattern, "VERSION = <release>", old.decode())
+        new_normalized = re.sub(pattern, "VERSION = <release>", new.decode())
+    except UnicodeDecodeError:
+        return True
+    return old_normalized != new_normalized
+
+
+def archive_requires_restart(old_root: Path, new_root: Path) -> bool:
+    """Report whether replacing an app archive changes loaded HA adapter code."""
+    if not old_root.is_dir():
+        return True
+    old_files = _file_map(old_root)
+    new_files = _file_map(new_root)
+    for relative in sorted(set(old_files) | set(new_files)):
+        if old_files.get(relative) == new_files.get(relative):
+            continue
+        parts = Path(relative).parts
+        if parts and parts[0] in HOT_UPDATE_ROOTS:
+            continue
+        if (
+            relative == "manifest.json"
+            and relative in old_files
+            and relative in new_files
+            and not _manifest_requires_restart(old_files[relative], new_files[relative])
+        ):
+            continue
+        if (
+            relative == "const.py"
+            and relative in old_files
+            and relative in new_files
+            and not _const_requires_restart(old_files[relative], new_files[relative])
+        ):
+            continue
+        if relative.endswith((".md", ".txt")) and parts and parts[0] != "joulina_modules":
+            continue
+        return True
+    return False
 
 
 def _progress(hass, repository: str) -> dict[str, Any]:
@@ -71,6 +144,7 @@ class InstallResult:
     version: str
     launch_path: str
     contract: dict[str, Any] | None = None
+    restart_required: bool = True
 
 
 def normalize_version(value: str) -> str:
@@ -405,6 +479,7 @@ class JoulinaAppStore:
                 if stale_dir != work_dir and stale_dir.is_dir():
                     shutil.rmtree(stale_dir, ignore_errors=True)
 
+            restart_required = archive_requires_restart(component_dir, work_dir)
             if component_dir.exists():
                 backups_dir.mkdir(parents=True, exist_ok=True)
                 shutil.copytree(component_dir, backup_dir)
@@ -428,6 +503,7 @@ class JoulinaAppStore:
                 version=version,
                 launch_path=launch_path,
                 contract=dict(manifest["joulina"]) if contract else None,
+                restart_required=restart_required,
             )
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)

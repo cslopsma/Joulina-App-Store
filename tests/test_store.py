@@ -40,6 +40,7 @@ STORE_SPEC.loader.exec_module(STORE_MODULE)
 JoulinaAppStore = STORE_MODULE.JoulinaAppStore
 RepositoryAccessError = STORE_MODULE.RepositoryAccessError
 UpdateError = STORE_MODULE.UpdateError
+archive_requires_restart = STORE_MODULE.archive_requires_restart
 expected_checksum = STORE_MODULE.expected_checksum
 parse_release = STORE_MODULE.parse_release
 verify_archive = STORE_MODULE.verify_archive
@@ -56,12 +57,70 @@ def test_core_versions_are_synchronized() -> None:
     versions = {
         json.loads((component / "manifest.json").read_text(encoding="utf-8"))["version"],
         json.loads((bootstrap / "manifest.json").read_text(encoding="utf-8"))["version"],
-        re.search(r'^VERSION = "([^"]+)"$', (component / "const.py").read_text(), re.MULTILINE).group(1),
-        re.search(r'^VERSION = "([^"]+)"$', (bootstrap / "const.py").read_text(), re.MULTILINE).group(1),
+        re.search(
+            r'^VERSION = "([^"]+)"$',
+            (component / "const.py").read_text(),
+            re.MULTILINE,
+        ).group(1),
+        re.search(
+            r'^VERSION = "([^"]+)"$',
+            (bootstrap / "const.py").read_text(),
+            re.MULTILINE,
+        ).group(1),
         re.search(r'^version: "([^"]+)"$', config, re.MULTILINE).group(1),
     }
     assert len(versions) == 1
 
+def test_archive_restart_classification_allows_hot_module_updates(tmp_path) -> None:
+    """Module, frontend, and release-version updates do not reload HA adapters."""
+    old = tmp_path / "old"
+    new = tmp_path / "new"
+    old.mkdir()
+    new.mkdir()
+    (old / "manifest.json").write_text(
+        '{"domain":"joulina_test","version":"1.0.0","requirements":[]}',
+        encoding="utf-8",
+    )
+    (new / "manifest.json").write_text(
+        '{"domain":"joulina_test","version":"1.1.0","requirements":[]}',
+        encoding="utf-8",
+    )
+    (old / "const.py").write_text('VERSION = "1.0.0"\n', encoding="utf-8")
+    (new / "const.py").write_text('VERSION = "1.1.0"\n', encoding="utf-8")
+    (old / "joulina_modules").mkdir()
+    (new / "joulina_modules").mkdir()
+    (old / "joulina_modules" / "engine.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (new / "joulina_modules" / "engine.py").write_text("VALUE = 2\n", encoding="utf-8")
+    (old / "www").mkdir()
+    (new / "www").mkdir()
+    (old / "www" / "app.js").write_text("const v = 1;\n", encoding="utf-8")
+    (new / "www" / "app.js").write_text("const v = 2;\n", encoding="utf-8")
+
+    assert archive_requires_restart(old, new) is False
+
+
+def test_archive_restart_classification_blocks_adapter_changes(tmp_path) -> None:
+    """Loaded adapter or HA dependency changes still require one restart."""
+    old = tmp_path / "old"
+    new = tmp_path / "new"
+    old.mkdir()
+    new.mkdir()
+    for root in (old, new):
+        (root / "__init__.py").write_text("VALUE = 1\n", encoding="utf-8")
+        (root / "manifest.json").write_text(
+            '{"domain":"joulina_test","version":"1.0.0","requirements":[]}',
+            encoding="utf-8",
+        )
+    (new / "__init__.py").write_text("VALUE = 2\n", encoding="utf-8")
+
+    assert archive_requires_restart(old, new) is True
+    (new / "__init__.py").write_text("VALUE = 1\n", encoding="utf-8")
+    (new / "manifest.json").write_text(
+        '{"domain":"joulina_test","version":"1.0.0","requirements":["demo==1.0"]}',
+        encoding="utf-8",
+    )
+    assert archive_requires_restart(old, new) is True
+    assert archive_requires_restart(tmp_path / "missing", new) is True
 
 class FakeConfig:
     """Minimal Home Assistant config path helper."""

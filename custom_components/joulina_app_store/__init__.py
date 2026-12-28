@@ -1011,7 +1011,7 @@ def _register_services(hass: HomeAssistant) -> None:
             "auto_configured": auto_configured,
             "activation_pending": activation_pending,
             "backup": str(result.backup_path) if result.backup_path else None,
-            "restart_required": True,
+            "restart_required": result.restart_required,
         }
 
     async def _call_runtime_module(call: ServiceCall) -> dict[str, Any]:
@@ -1123,10 +1123,14 @@ def _register_services(hass: HomeAssistant) -> None:
 
         if root_id not in resolution.order:
             results.append(await _install_connection(entry, connection))
-        hass.data[DATA_RESTART_REQUIRED] = True
+        restart_required = any(result["restart_required"] for result in results)
+        if restart_required:
+            hass.data[DATA_RESTART_REQUIRED] = True
         primary = results[-1]
         return {
             **primary,
+            "restart_required": restart_required,
+            "activation_pending": bool(primary.get("activation_pending")),
             "installed_apps": [result["domain"] for result in results],
             "dependency_order": resolution.order,
         }

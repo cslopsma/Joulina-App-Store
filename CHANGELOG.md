@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.35
+
+- Classify app archives before installation so module, frontend, and release-version-only updates hot reload without a Home Assistant restart.
+- Preserve restart requests for first installs and changes to loaded adapter Python, Home Assistant dependencies, or integration metadata.
+
 ## 1.7.34
 
 - Enforce capability permissions when an optional provider is used, while keeping its absence from blocking app installation.
