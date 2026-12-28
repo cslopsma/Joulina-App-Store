@@ -383,7 +383,8 @@ def resolve_dependencies(
                         "grants": [item["grant"] for item in blocked_details],
                     }
                 )
-            visit(provider.app_id)
+            if not requirement.optional or provider.app_id in installed:
+                visit(provider.app_id)
 
         visiting.pop()
         visited.add(app_id)

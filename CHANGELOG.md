@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.40
+
+- Never include optional capability providers in automatic install order; show Install / Not now choices with the reason they are useful.
+- Replace contract ambiguity with precise status and use in-tool confirmations instead of browser `confirm()` dialogs.
+
 ## 1.7.39
 
 - Keep Joulina Apps as the only Home Assistant sidebar entry; app and add-on panels remain accessible only through Joulina navigation.

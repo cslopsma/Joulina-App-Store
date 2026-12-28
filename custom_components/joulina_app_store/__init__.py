@@ -772,12 +772,42 @@ def _register_services(hass: HomeAssistant) -> None:
                 app["optional_capabilities"] = [
                     item.capability for item in resolution.missing_optional
                 ]
+                app["optional_dependencies"] = []
+                for requirement in contracts[app_id].requires:
+                    if not requirement.optional:
+                        continue
+                    provider = resolution.providers.get(requirement.capability)
+                    if provider is None:
+                        continue
+                    provider_app = next(
+                        (item for item in apps if item["id"] == provider.app_id),
+                        None,
+                    )
+                    if provider_app is None:
+                        continue
+                    reasons = {
+                        "browser_bridge": (
+                            "Nodig om Google-accountkoppeling in Chrome of Edge "
+                            "te gebruiken."
+                        ),
+                    }
+                    app["optional_dependencies"].append(
+                        {
+                            "app_id": provider.app_id,
+                            "provider_name": provider_app["name"],
+                            "capability": requirement.capability,
+                            "repository": provider_app["repository"],
+                            "installed": provider_app["installed"],
+                            "reason": reasons.get(requirement.capability),
+                        }
+                    )
                 app["dependency_error"] = None
             except ContractError as err:
                 app["dependency_order"] = []
                 app["dependency_providers"] = {}
                 app["blocked_permissions"] = []
                 app["optional_capabilities"] = []
+                app["optional_dependencies"] = []
                 app["dependency_error"] = str(err)
 
         repositories = [

@@ -172,6 +172,32 @@ def test_contract_rejects_duplicate_provider() -> None:
         )
 
 
+def test_resolver_does_not_install_available_optional_provider() -> None:
+    provider = parse_app_contract(
+        "provider",
+        {"provides": [{"capability": "weather", "version": "1.0.0"}]},
+    )
+    consumer = parse_app_contract(
+        "consumer",
+        {
+            "requires": [
+                {
+                    "capability": "weather",
+                    "version": "1.0.0",
+                    "optional": True,
+                }
+            ]
+        },
+    )
+
+    result = resolve_dependencies(
+        "consumer", {"consumer": consumer, "provider": provider}
+    )
+
+    assert result.order == ["consumer"]
+    assert result.providers["weather"].app_id == "provider"
+
+
 def test_resolver_allows_missing_optional_capability() -> None:
     app = parse_app_contract(
         "app",
@@ -214,7 +240,7 @@ def test_resolver_does_not_block_optional_capability_permissions() -> None:
     )
 
     assert result.blocked_permissions == []
-    assert result.order == ["provider", "consumer"]
+    assert result.order == ["consumer"]
 
 
 @pytest.mark.parametrize("version", ["1.0.0", "1.4.8"])

@@ -138,8 +138,9 @@ class JoulinaAppStore extends HTMLElement {
       return { label: "Niet geïnstalleerd", className: "muted" };
     }
     if (this.state.restart_required) return { label: "Herstart vereist", className: "ready" };
-    if (app.runtime_loaded === false) return { label: "Adapter niet geladen", className: "ready" };
-    if (app.contract_health?.healthy === false) return { label: "Contract niet geladen", className: "ready" };
+    if (app.runtime_loaded === false) return { label: "Runtime niet gestart", className: "ready" };
+    if (app.installed_contract_compatible === false) return { label: "Contract verschilt", className: "ready" };
+    if (app.contract_health?.healthy === false) return { label: "Service ontbreekt", className: "ready" };
     if (app.update_available) return { label: "Update beschikbaar", className: "ready" };
     return { label: "Geïnstalleerd en beschikbaar", className: "current" };
   }
@@ -162,6 +163,9 @@ class JoulinaAppStore extends HTMLElement {
     const launchButton = app.installed && app.runtime_loaded !== false
       ? `<button class="primary open" data-action="open" data-path="${this.escape(app.launch_path || "/joulina")}" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:open-in-app"></ha-icon> Openen</button>`
       : "";
+    const optionalChoices = (app.optional_dependencies || [])
+      .filter((item) => !this._skippedOptional?.has(item.app_id))
+      .map((item) => `<div class="optional-dependency"><div><strong>${this.escape(item.provider_name)}</strong><span>${item.reason ? this.escape(item.reason) : `Optioneel voor ${this.escape(item.capability)}`}</span></div>${item.installed ? `<span class="status current">Geïnstalleerd</span>` : `<div class="optional-actions"><button class="secondary" data-action="install-optional" data-repository="${this.escape(item.repository)}"><ha-icon icon="mdi:download-outline"></ha-icon> Installeren</button><button class="text-button" data-action="skip-optional" data-provider="${this.escape(item.app_id)}">Niet nu</button></div>`}</div>`).join("");
     const rollbackButton = this._showAdminActions && app.installed && app.backups?.length
       ? `<button class="secondary" data-action="rollback" data-domain="${this.escape(app.id || app.domain)}" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:backup-restore"></ha-icon> Terugdraaien</button>`
       : "";
@@ -185,7 +189,8 @@ class JoulinaAppStore extends HTMLElement {
             <p>${this.escape(app.description)}</p>
             ${app.dependencies?.length ? `<div class="dependency-note ${app.dependencies_ready ? "ready" : "pending"}"><ha-icon icon="${app.dependencies_ready ? "mdi:check-circle-outline" : "mdi:puzzle-outline"}"></ha-icon><span>${app.dependencies_ready ? "Helper klaar" : "Helper wordt automatisch ingericht"}</span></div>` : ""}
             ${app.contract?.provides?.length ? `<div class="contract-note"><ha-icon icon="mdi:api"></ha-icon><span>Biedt ${app.contract.provides.map((item) => `${this.escape(item.capability)} ${this.escape(item.version)}`).join(", ")}</span></div>` : ""}
-            ${app.contract?.requires?.length ? `<div class="contract-note"><ha-icon icon="mdi:connection"></ha-icon><span>Gebruikt ${app.contract.requires.map((item) => `${this.escape(item.capability)} ${this.escape(item.version)}`).join(", ")}</span></div>` : ""}
+            ${app.contract?.requires?.length ? `<div class="contract-note"><ha-icon icon="mdi:connection"></ha-icon><span>Kan gebruiken: ${app.contract.requires.filter((item) => item.optional).map((item) => `${this.escape(item.capability)} ${this.escape(item.version)}`).join(", ") || "geen"}</span></div>` : ""}
+            ${optionalChoices ? `<div class="optional-dependencies"><span class="optional-title">Optionele uitbreidingen</span>${optionalChoices}</div>` : ""}
             ${app.dependency_order?.length > 1 ? `<div class="contract-note"><ha-icon icon="mdi:sort-ascending"></ha-icon><span>Installatievolgorde: ${app.dependency_order.map((item) => this.escape(item)).join(" → ")}</span></div>` : ""}
             ${app.modules?.length ? `<div class="module-stack">${app.modules.map((module) => `<span class="module-state ${module.state === "running" ? "running" : module.state === "pending" || module.state === "restart_required" ? "pending" : "failed"}"><ha-icon icon="${module.state === "running" ? "mdi:cube-outline" : module.state === "pending" || module.state === "restart_required" ? "mdi:clock-outline" : "mdi:alert-circle-outline"}"></ha-icon>${this.escape(module.id)} v${this.escape(module.version || "?")} · ${module.state === "running" ? "Core actief" : module.state === "pending" ? "Core start" : module.state === "restart_required" ? "Herstart vereist" : this.escape(module.error || "module fout")}</span>`).join("")}</div>` : ""}
             ${!app.installed && app.access_message ? `<div class="contract-note error"><ha-icon icon="mdi:lock-outline"></ha-icon><span>${this.escape(app.access_message)}</span></div>` : ""}
@@ -475,6 +480,13 @@ class JoulinaAppStore extends HTMLElement {
         .contract-note { display:flex; align-items:flex-start; gap:6px; margin:0 0 8px; color:var(--secondary-text-color); font-size:12px; line-height:1.35; }
         .contract-note ha-icon { --mdc-icon-size:17px; color:#087f8c; }
         .contract-note.error,.contract-note.error ha-icon { color:var(--error-color,#c83d3d); }
+        .optional-dependencies { display:grid; gap:8px; max-width:620px; margin:10px 0 14px; }
+        .optional-title { color:var(--primary-text-color); font-size:12px; font-weight:800; }
+        .optional-dependency { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:12px; border:1px solid var(--divider-color); border-radius:4px; }
+        .optional-dependency > div:first-child { display:grid; gap:3px; }
+        .optional-dependency span { color:var(--secondary-text-color); font-size:12px; }
+        .optional-actions { display:flex; align-items:center; gap:8px; }
+        .optional-actions .secondary { min-height:34px; padding:0 12px; font-size:12px; }
         .module-stack { display:grid; gap:6px; margin:2px 0 10px; }
         .module-state { display:inline-flex; align-items:center; gap:6px; width:fit-content; padding:4px 8px; border-radius:4px; font-size:12px; }
         .module-state ha-icon { --mdc-icon-size:16px; }
@@ -508,6 +520,12 @@ class JoulinaAppStore extends HTMLElement {
         .banner.error { background:color-mix(in srgb,var(--error-color,#c83d3d) 14%,var(--card-background-color)); color:var(--error-color,#c83d3d); border-color:var(--error-color,#c83d3d); }
         .empty-state { padding:64px 0; text-align:center; color:var(--secondary-text-color); }
         .empty-state ha-icon { --mdc-icon-size:42px; }
+        .confirm-backdrop { position:fixed; inset:0; z-index:1000; display:grid; place-items:center; padding:24px; background:rgba(9,13,17,.72); }
+        .confirm-dialog { width:min(460px,100%); padding:26px; background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:6px; box-shadow:0 20px 60px rgba(0,0,0,.45); }
+        .confirm-dialog h2 { font-size:20px; margin:0 0 10px; }
+        .confirm-dialog p { color:var(--secondary-text-color); line-height:1.55; margin:0; }
+        .confirm-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:24px; }
+        .confirm-actions .primary.danger { background:var(--error-color,#c83d3d); border-color:var(--error-color,#c83d3d); color:#fff; }
         .loading { min-height:360px; display:grid; place-items:center; color:var(--secondary-text-color); }
         @media(max-width:760px) { .shell { grid-template-columns:1fr; } aside { position:static; height:auto; padding:18px 20px 12px; border-right:0; border-bottom:1px solid var(--divider-color); } .brand { margin:0 0 14px; } nav { grid-template-columns:repeat(4,minmax(0,1fr)); } nav button { justify-content:center; padding-inline:8px; } .secure-note { display:none; } .topbar { height:56px; } .content { padding-top:30px; } h1 { font-size:28px; } .page-heading { align-items:flex-start; flex-direction:column; } .page-tools { width:100%; justify-content:space-between; } .app-row { align-items:stretch; flex-direction:column; } .app-actions { align-self:flex-start; flex-wrap:wrap; } .form-section,.repository-form { grid-template-columns:1fr; gap:18px; } .section-title,.repository-row { align-items:flex-start; flex-direction:column; } .repository-actions { width:100%; justify-content:space-between; } }
         @media(max-width:520px) { .app-identity { grid-template-columns:64px 1fr; gap:16px; } .app-mark { width:64px; height:64px; } .app-mark span { font-size:30px; } .metadata { display:grid; gap:7px; } .banner { align-items:stretch; flex-direction:column; } .form-actions { flex-direction:column-reverse; } .form-actions .primary { width:100%; } }
@@ -526,6 +544,7 @@ class JoulinaAppStore extends HTMLElement {
         <main>
           <header class="topbar"><strong>Joulina Apps</strong><span>Store ${this.escape(this.state.store_version || "—")} · Privé apps, lokaal beheerd</span></header>
           <div class="content">
+            ${this._confirmation ? `<div class="confirm-backdrop" data-confirm-backdrop><section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><h2 id="confirm-title">${this.escape(this._confirmation.title)}</h2><p>${this.escape(this._confirmation.message)}</p><div class="confirm-actions"><button class="secondary" data-action="confirm-cancel">Annuleren</button><button class="primary ${this._confirmation.danger ? "danger" : ""}" data-confirm-accept data-action="confirm-accept">${this.escape(this._confirmation.confirmLabel || "Doorgaan")}</button></div></section></div>` : ""}
             ${restart ? `<div class="banner"><span><strong>Installatie gereed.</strong> Herstart Home Assistant om de nieuwe versie te laden.</span><button data-action="restart">Herstarten</button></div>` : ""}
             ${((error && this.view === "apps") || this._error) ? `<div class="banner error"><span>${this.escape(this._error || error)}</span></div>` : ""}
             ${this.state.loading ? `<div class="loading"><ha-circular-progress active></ha-circular-progress></div>` : this.view === "apps" ? this.renderApps() : this.view === "addons" ? this.renderAddons() : this.view === "access" ? this.renderAccess() : this.renderSettings()}
@@ -537,6 +556,18 @@ class JoulinaAppStore extends HTMLElement {
     this.querySelectorAll("[data-view]").forEach((button) => {
       button.addEventListener("click", () => { this.view = button.dataset.view; this.render(); });
     });
+    this.querySelector("[data-confirm-backdrop]")?.addEventListener("click", (event) => {
+      if (event.target?.hasAttribute("data-confirm-backdrop")) {
+        this._confirmation = null;
+        this.render();
+      }
+    });
+    this.onkeydown = (event) => {
+      if (event.key === "Escape" && this._confirmation) {
+        this._confirmation = null;
+        this.render();
+      }
+    };
     const accessForm = this.querySelector(".global-access");
     accessForm?.querySelectorAll("input[name=token], input[name=expires_at]").forEach((input) => {
       input.addEventListener("input", () => {
@@ -655,7 +686,25 @@ class JoulinaAppStore extends HTMLElement {
     }
   }
 
+  confirmAction(options) {
+    this._confirmation = options;
+    this.render();
+    queueMicrotask(() => this.querySelector("[data-confirm-accept]")?.focus());
+  }
+
   async action(name, button) {
+    if (name === "confirm-cancel") {
+      this._confirmation = null;
+      this.render();
+      return;
+    }
+    if (name === "confirm-accept") {
+      const confirmation = this._confirmation;
+      this._confirmation = null;
+      this.render();
+      if (confirmation?.onConfirm) await confirmation.onConfirm();
+      return;
+    }
     if (name === "toggle-admin-actions") {
       this._showAdminActions = Boolean(button?.checked);
       this.render();
@@ -724,6 +773,28 @@ class JoulinaAppStore extends HTMLElement {
       return;
     }
     if (name === "access") { this.view = "access"; this.render(); return; }
+    if (name === "skip-optional") {
+      this._skippedOptional ||= new Set();
+      this._skippedOptional.add(button.dataset.provider);
+      this.render();
+      return;
+    }
+    if (name === "install-optional") {
+      const repository = button.dataset.repository;
+      this.state.busy = true;
+      this.render();
+      try {
+        const result = await this.call("install_app", { repository });
+        this.state.restart_required = result.restart_required;
+        this._error = "";
+      } catch (error) {
+        this._error = error?.message || String(error);
+      } finally {
+        this.state.busy = false;
+        await this.load({ quiet: true, refresh: true });
+      }
+      return;
+    }
     if (name === "get-key") { this._keyGuide = true; this.render(); return; }
     if (name === "open-key-page") { window.open(this.state.auth?.create_url, "_blank", "noopener,noreferrer"); return; }
     if (name === "request-access") { window.open(this.state.auth?.request_url, "_blank", "noopener,noreferrer"); return; }
@@ -731,53 +802,88 @@ class JoulinaAppStore extends HTMLElement {
     if (name === "refresh") { await this.load({ quiet: true, refresh: true }); return; }
     if (name === "toggle-repository") { this._repositoryForm = !this._repositoryForm; this.render(); return; }
     if (name === "clear-key") {
-      if (!confirm("Globale GitHub-toegangssleutel verwijderen?")) return;
-      await this.call("save_access_key", { token: "", clear_token: true });
-      this._accessDraft = {token: "", expires_at: ""};
-      await this.load({ quiet: true });
+      this.confirmAction({
+        title: "Toegangssleutel verwijderen?",
+        message: "De private catalogus en niet-gelogde apps zijn daarna niet meer toegankelijk.",
+        confirmLabel: "Sleutel verwijderen",
+        danger: true,
+        onConfirm: async () => {
+          await this.call("save_access_key", { token: "", clear_token: true });
+          this._accessDraft = {token: "", expires_at: ""};
+          await this.load({ quiet: true });
+        },
+      });
       return;
     }
     if (name === "remove-repository") {
-      if (!confirm(`Custom repository ${button.dataset.repository} verwijderen?`)) return;
-      await this.call("remove_connection", { repository: button.dataset.repository });
-      await this.load({ quiet: true });
+      const repository = button.dataset.repository;
+      this.confirmAction({
+        title: "Custom repository verwijderen?",
+        message: `${repository} verdwijnt uit de catalogusweergave. Geïnstalleerde bestanden worden niet automatisch verwijderd.`,
+        confirmLabel: "Repository verwijderen",
+        danger: true,
+        onConfirm: async () => {
+          await this.call("remove_connection", { repository });
+          await this.load({ quiet: true });
+        },
+      });
       return;
     }
     if (name === "uninstall") {
-      if (!confirm(`${button.dataset.name} verwijderen uit Joulina Apps? Een herstelkopie blijft bewaard.`)) return;
-      if (!confirm("Laatste bevestiging: de app-entry en component worden verwijderd. Doorgaan?")) return;
-      this.state.busy = true;
-      this.render();
-      try {
-        const result = await this.call("uninstall_app", { domain: button.dataset.domain });
-        this.state.restart_required = result.restart_required;
-        this._error = "";
-      } catch (error) {
-        this._error = error?.message || String(error);
-      } finally {
-        this.state.busy = false;
-        await this.load({ quiet: true });
-      }
+      const domain = button.dataset.domain;
+      const appName = button.dataset.name;
+      this.confirmAction({
+        title: `${appName} verwijderen?`,
+        message: "Een herstelkopie blijft bewaard. Core-runtime modules en add-ons stoppen zonder Home Assistant of Joulina Core opnieuw te starten.",
+        confirmLabel: "Verwijderen",
+        danger: true,
+        onConfirm: async () => {
+          this.state.busy = true;
+          this.render();
+          try {
+            const result = await this.call("uninstall_app", { domain });
+            this.state.restart_required = result.restart_required;
+            this._error = "";
+          } catch (error) {
+            this._error = error?.message || String(error);
+          } finally {
+            this.state.busy = false;
+            await this.load({ quiet: true });
+          }
+        },
+      });
       return;
     }
     if (name === "rollback") {
-      if (!confirm("Vorige versie herstellen en Home Assistant daarna herstarten?")) return;
-      this.state.busy = true;
-      this.render();
-      try {
-        const result = await this.call("rollback_app", { domain: button.dataset.domain });
-        this.state.restart_required = result.restart_required;
-        this._error = "";
-      } catch (error) {
-        this._error = error?.message || String(error);
-      } finally {
-        this.state.busy = false;
-        await this.load({ quiet: true });
-      }
+      const domain = button.dataset.domain;
+      this.confirmAction({
+        title: "Vorige versie herstellen?",
+        message: "Core-runtime apps herstellen direct. Alleen een legacy Home Assistant-adapter kan een herstart verlangen.",
+        confirmLabel: "Herstellen",
+        onConfirm: async () => {
+          this.state.busy = true;
+          this.render();
+          try {
+            const result = await this.call("rollback_app", { domain });
+            this.state.restart_required = result.restart_required;
+            this._error = "";
+          } catch (error) {
+            this._error = error?.message || String(error);
+          } finally {
+            this.state.busy = false;
+            await this.load({ quiet: true });
+          }
+        },
+      });
       return;
     }
     if (name === "restart") {
-      if (confirm("Home Assistant nu herstarten?")) await this._hass.callService("homeassistant", "restart");
+      this.confirmAction({
+        title: "Home Assistant herstarten?",
+        message: "Gebruik dit alleen wanneer een legacy adapter na installatie expliciet een herstart vraagt.",
+        confirmLabel: "Herstarten",
+        onConfirm: async () => this._hass.callService("homeassistant", "restart"),
+      });
       return;
     }
     if (name === "install") {
