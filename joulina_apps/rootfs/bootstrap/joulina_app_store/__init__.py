@@ -82,7 +82,7 @@ class JoulinaCoreUiView(HomeAssistantView):
 
     url = "/joulina_app_store/core-ui/{path:.*}"
     name = "joulina_app_store:core-ui"
-    requires_auth = True
+    requires_auth = False
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass

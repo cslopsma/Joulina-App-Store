@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.27
+
+- Allow Home Assistant to import Joulina panel JavaScript without requiring an HTTP authentication header that module loading does not provide.
+
 ## 1.7.26
 
 - Serve the Joulina Store panel assets directly from Home Assistant so the panel remains available when the Core add-on process is unavailable.
