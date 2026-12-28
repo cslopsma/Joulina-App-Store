@@ -892,18 +892,39 @@ def _register_services(hass: HomeAssistant) -> None:
         capability = str(call.data["capability"])
         endpoint = str(call.data["service"])
         contracts = contracts_from_catalog(await _catalog_connections(hass, entry))
+        grants = set(entry.data.get(CONF_CAPABILITY_GRANTS, []))
         try:
             resolution = resolve_dependencies(
                 consumer_id,
                 contracts,
-                grants=set(entry.data.get(CONF_CAPABILITY_GRANTS, [])),
+                grants=grants,
             )
         except ContractError as err:
             raise HomeAssistantError(f"Capability request is not compatible: {err}") from err
         provider = resolution.providers.get(capability)
         if provider is None:
             raise HomeAssistantError(f"Consumer {consumer_id} does not require {capability}")
-        if resolution.blocked_permissions:
+        consumer_contract = contracts.get(consumer_id)
+        requirement = next(
+            (
+                item
+                for item in consumer_contract.requires
+                if item.capability == capability
+            ),
+            None,
+        ) if consumer_contract else None
+        requested_permissions = (
+            set(requirement.permissions or provider.permissions)
+            if requirement
+            else set(provider.permissions)
+        )
+        missing_grants = [
+            permission
+            for permission in requested_permissions
+            if permission not in grants
+            and f"{consumer_id}:{provider.app_id}:{capability}:{permission}" not in grants
+        ]
+        if missing_grants:
             raise HomeAssistantError("Capability permission has not been granted")
         if endpoint not in provider.services:
             raise HomeAssistantError("Requested service is not declared by the provider")
@@ -915,6 +936,7 @@ def _register_services(hass: HomeAssistant) -> None:
             service,
             dict(call.data.get("service_data") or {}),
             blocking=True,
+            context=call.context,
             return_response=True,
         )
         return {

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.34
+
+- Enforce capability permissions when an optional provider is used, while keeping its absence from blocking app installation.
+
 ## 1.7.33
 
 - Load derived Home Assistant entity platforms lazily only when a module publishes that category, avoiding invalid startup platform notifications.
