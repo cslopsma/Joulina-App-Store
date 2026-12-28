@@ -30,6 +30,13 @@ def test_resolve_ui_asset_stays_in_core_bundle(tmp_path) -> None:
 
     assert MODULE.resolve_ui_asset(component, "app.js") == (component / "www" / "app.js").resolve()
     assert MODULE.resolve_ui_asset(component, "brand/icon.png") == (component / "brand" / "icon.png").resolve()
+    MODULE.COMPONENTS = tmp_path
+    app = tmp_path / "joulina_chromium_bridge"
+    (app / "www").mkdir(parents=True)
+    (app / "www" / "bridge.js").write_text("export {};\n")
+    assert MODULE.resolve_ui_asset(component, "apps/joulina_chromium_bridge/bridge.js") == (
+        app / "www" / "bridge.js"
+    ).resolve()
     try:
         MODULE.resolve_ui_asset(component, "../secrets.json")
     except ValueError:

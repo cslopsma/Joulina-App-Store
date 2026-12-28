@@ -70,8 +70,14 @@ def safe_relative(base: Path, relative: str) -> Path:
 
 
 def resolve_ui_asset(component_root: Path, relative: str) -> Path:
-    """Resolve one GUI asset from the Core-owned component bundle."""
+    """Resolve Core GUI or one installed add-on's UI asset."""
     component_root = component_root.resolve()
+    if relative.startswith("apps/"):
+        parts = relative.split("/", 2)
+        if len(parts) != 3 or SAFE_NAME.fullmatch(parts[1]) is None:
+            raise ValueError("invalid app UI path")
+        app_root = safe_relative(COMPONENTS.resolve(), parts[1]).resolve()
+        return safe_relative((app_root / "www").resolve(), parts[2])
     root = component_root if relative.startswith("brand/") else component_root / "www"
     return safe_relative(root.resolve(), relative)
 

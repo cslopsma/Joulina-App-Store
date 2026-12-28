@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import re
 import shutil
@@ -956,44 +955,6 @@ def _register_services(hass: HomeAssistant) -> None:
                 raise HomeAssistantError(message)
             return result
 
-    async def _download_addon_package(call: ServiceCall) -> dict[str, Any]:
-        """Return a verified browser-extension ZIP through the configured GitHub key."""
-        repository = str(call.data[CONF_REPOSITORY]).strip().strip("/")
-        entry = _store_entry(hass)
-        if entry is None:
-            raise HomeAssistantError("Open Toegang in Joulina Apps before downloading")
-        connections = await _catalog_connections(hass, entry)
-        connection = next(
-            (
-                item
-                for item in connections
-                if str(item.get(CONF_REPOSITORY) or "").strip().strip("/")
-                == repository
-            ),
-            None,
-        )
-        if connection is None:
-            raise HomeAssistantError("Repository is not in the Joulina catalog")
-        if (
-            str(connection.get("category") or "") != "addon"
-            or str(connection.get("runtime") or "") != "browser_extension"
-        ):
-            raise HomeAssistantError("Only browser-extension add-ons can be downloaded")
-        token = _token_for(entry, connection)
-        if not token:
-            raise HomeAssistantError("Voeg eerst een GitHub-toegangssleutel toe")
-        try:
-            store = JoulinaAppStore(hass, repository, token)
-            release = await store.latest_release()
-            filename, payload = await store.download_verified_release(release)
-        except (RepositoryAccessError, UpdateError) as err:
-            raise HomeAssistantError(str(err)) from err
-        return {
-            "filename": filename,
-            "version": release.version,
-            "data": base64.b64encode(payload).decode("ascii"),
-        }
-
     async def _install_app(call: ServiceCall) -> dict[str, Any]:
         """Resolve, authorize, and install an app with its capability providers."""
         repository = call.data[CONF_REPOSITORY].strip().strip("/")
@@ -1104,14 +1065,6 @@ def _register_services(hass: HomeAssistant) -> None:
                     vol.Optional("payload", default={}): dict,
                 }
             ),
-            supports_response=SupportsResponse.ONLY,
-        )
-        async_register_admin_service(
-            hass,
-            DOMAIN,
-            "download_addon_package",
-            _download_addon_package,
-            schema=vol.Schema({vol.Required(CONF_REPOSITORY): str}),
             supports_response=SupportsResponse.ONLY,
         )
         async_register_admin_service(

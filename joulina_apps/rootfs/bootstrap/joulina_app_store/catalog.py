@@ -50,7 +50,7 @@ def validate_catalog(data: Any) -> tuple[str, list[dict[str, Any]]]:
         category = str(app.get("category") or ("addon" if kind == "addon" else "app")).strip()
         default_runtime = {
             "home_assistant_app": "home_assistant",
-            "addon": "home_assistant_addon",
+            "addon": "joulina_addon",
             "browser_extension": "browser_extension",
         }.get(kind, kind)
         runtime = str(app.get("runtime") or default_runtime).strip()
@@ -62,7 +62,12 @@ def validate_catalog(data: Any) -> tuple[str, list[dict[str, Any]]]:
             raise CatalogError(f"Unsupported app kind for {app_id}")
         if category not in {"app", "addon"}:
             raise CatalogError(f"Unsupported app category for {app_id}")
-        if runtime not in {"home_assistant", "home_assistant_addon", "browser_extension"}:
+        if runtime not in {
+            "home_assistant",
+            "home_assistant_addon",
+            "joulina_addon",
+            "browser_extension",
+        }:
             raise CatalogError(f"Unsupported app runtime for {app_id}")
         name = str(app.get("name") or "").strip()
         if not name:
