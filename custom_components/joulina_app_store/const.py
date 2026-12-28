@@ -1,9 +1,24 @@
 """Constants for the Joulina App Store."""
 
+from homeassistant.const import Platform
+
 DOMAIN = "joulina_app_store"
-VERSION = "1.7.31"
+VERSION = "1.7.32"
 NAME = "Joulina Apps"
-PLATFORMS = ()
+SERVICE_ONLY_PLATFORMS = {
+    Platform.AI_TASK,
+    Platform.CONVERSATION,
+    Platform.NOTIFY,
+    Platform.STT,
+    Platform.TTS,
+    Platform.WAKE_WORD,
+}
+PLATFORMS = tuple(
+    sorted(
+        (platform for platform in Platform if platform not in SERVICE_ONLY_PLATFORMS),
+        key=lambda platform: platform.value,
+    )
+)
 DEFAULT_REPOSITORY = "cslopsma/Joulina-Tracking"
 CONF_REPOSITORY = "repository"
 CONF_REPOSITORIES = "repositories"

@@ -107,6 +107,27 @@ call_runtime_module:
       selector:
         object:
 
+sync_runtime_entities:
+  name: Sync app runtime entities
+  description: Replace one app module's devices and entities without restarting Home Assistant.
+  fields:
+    owner:
+      name: Owning app domain
+      required: true
+      selector:
+        text:
+    module:
+      name: Module ID
+      required: true
+      selector:
+        text:
+    entities:
+      name: Entity snapshot
+      description: Complete current entity list for this owner and module.
+      required: false
+      selector:
+        object:
+
 get_install_progress:
   name: Read app install progress
   description: Return byte, percentage, phase, and error progress for one repository.

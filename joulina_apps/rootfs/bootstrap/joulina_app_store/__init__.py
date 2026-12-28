@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
-from awesomeversion import AwesomeVersion
 from aiohttp import ClientError, ClientTimeout, web
+from awesomeversion import AwesomeVersion
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.components.panel_custom import async_register_panel
 from homeassistant.core import ServiceCall, SupportsResponse
@@ -30,6 +30,7 @@ from .const import (
     DOMAIN,
     OFFICIAL_ADDONS,
     OFFICIAL_APPS,
+    PLATFORMS,
     TOKEN_CREATE_URL,
     VERSION,
 )
@@ -40,6 +41,7 @@ from .contracts import (
     contracts_from_catalog,
     resolve_dependencies,
 )
+from .runtime_entities import install_virtual_platforms, registry
 from .store import (
     JoulinaAppStore,
     RepositoryAccessError,
@@ -123,6 +125,7 @@ class JoulinaCoreUiView(HomeAssistantView):
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Register the App Store panel and static frontend."""
+    install_virtual_platforms(__package__, PLATFORMS)
     hass.http.register_view(JoulinaCoreUiView(hass))
     await async_register_panel(
         hass,
@@ -140,13 +143,14 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up the App Store entry; services are registered during component setup."""
+    """Set up the App Store entry and its entity platforms."""
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload the App Store entry; shared admin services remain registered."""
-    return True
+    """Unload the App Store platforms; shared admin services remain registered."""
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 def _installed_version_sync(hass: HomeAssistant, domain: str | None) -> str:
@@ -446,6 +450,22 @@ def _register_services(hass: HomeAssistant) -> None:
             clear_install_progress(hass, repository)
         return {"progress": result}
 
+    async def _sync_runtime_entities(call: ServiceCall) -> dict[str, Any]:
+        owner = str(call.data["owner"] or "")
+        module_id = str(call.data["module"] or "")
+        if any(
+            re.fullmatch(r"[a-z][a-z0-9_]+", value) is None
+            for value in (owner, module_id)
+        ):
+            raise HomeAssistantError("Invalid runtime entity owner or module")
+        try:
+            result = await registry(hass).sync(
+                hass, owner, module_id, list(call.data.get("entities") or [])
+            )
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        return {"success": True, **result}
+
     async def _get_store(call: ServiceCall) -> dict[str, Any]:
         entry = _store_entry(hass)
         custom = _custom_repositories(entry)
@@ -635,7 +655,10 @@ def _register_services(hass: HomeAssistant) -> None:
             except RepositoryAccessError as err:
                 repository_access = "denied"
                 error = str(err)
-                access_message = "De sleutel leest de catalogus, maar heeft geen leestoegang tot deze repository."
+                access_message = (
+                    "De sleutel leest de catalogus, maar heeft geen leestoegang "
+                    "tot deze repository."
+                )
             except UpdateError as err:
                 repository_access = "unavailable"
                 error = str(err)
@@ -1101,6 +1124,20 @@ def _register_services(hass: HomeAssistant) -> None:
             "get_install_progress",
             _get_install_progress,
             schema=vol.Schema({vol.Required(CONF_REPOSITORY): str}),
+            supports_response=SupportsResponse.ONLY,
+        )
+        async_register_admin_service(
+            hass,
+            DOMAIN,
+            "sync_runtime_entities",
+            _sync_runtime_entities,
+            schema=vol.Schema(
+                {
+                    vol.Required("owner"): str,
+                    vol.Required("module"): str,
+                    vol.Required("entities", default=[]): [dict],
+                }
+            ),
             supports_response=SupportsResponse.ONLY,
         )
         async_register_admin_service(

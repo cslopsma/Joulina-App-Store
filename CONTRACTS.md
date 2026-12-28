@@ -78,6 +78,41 @@ Requirements are intentionally limited to normal package specifiers with version
 
 Modules receive `JOULINA_MODULE_ID`, `JOULINA_OWNER`, `JOULINA_MODULE_VERSION`, `JOULINA_CONFIG_DIR`, and `JOULINA_RUNTIME_DIR`. They should communicate with Home Assistant-facing Joulina apps through declared services/events rather than importing another app's Python code.
 
+## Runtime entities and devices
+
+A loaded Core app can publish a complete entity snapshot through `joulina_app_store.sync_runtime_entities`. The snapshot is scoped to the owning app and module, so entities from different products never share device identifiers accidentally.
+
+```json
+{
+  "owner": "joulina_example",
+  "module": "position_engine",
+  "entities": [
+    {
+      "platform": "sensor",
+      "unique_id": "tracker_123_area",
+      "name": "Area",
+      "state": "Kitchen",
+      "entity_category": "diagnostic",
+      "device_class": "presence",
+      "unit_of_measurement": null,
+      "attributes": {},
+      "device": {
+        "id": "tracker-123",
+        "name": "Tracker 123",
+        "manufacturer": "Joulina",
+        "model": "Presence tracker",
+        "version": "1.0.0",
+        "area": "Kitchen"
+      }
+    }
+  ]
+}
+```
+
+Entities are grouped by Home Assistant platform, device, and optional `entity_category`. Sending an empty snapshot removes that module's runtime entities. The service is idempotent and supports create, update, and remove without restarting Home Assistant.
+
+Core derives its supported entity platforms from `homeassistant.const.Platform` on startup. Platforms added by a Home Assistant update become available automatically after that Home Assistant update/restart; they do not require a Joulina Core code release. Service-only platforms remain outside the entity registry.
+
 ## Privacy consent
 
 Every required permission is scoped as:

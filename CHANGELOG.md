@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.32
+
+- Derive all Core entity platforms from Home Assistant's current `Platform` enum, including categories added in future HA versions.
+- Add a generic, module-scoped device/entity registry with live create, update, and remove snapshots without Home Assistant restarts.
+
 ## 1.7.31
 
 - Treat activation of newly installed Home Assistant adapter code as pending until the required restart instead of reporting a failed installation.
