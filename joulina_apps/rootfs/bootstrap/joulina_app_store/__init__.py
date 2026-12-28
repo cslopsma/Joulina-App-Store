@@ -71,6 +71,14 @@ CORE_UI_CONTENT_TYPES = {
 }
 
 
+def _set_restart_required(hass: HomeAssistant, required: bool) -> None:
+    """Persist a restart request only for an action that could not complete live."""
+    if required:
+        hass.data[DATA_RESTART_REQUIRED] = True
+    else:
+        hass.data.pop(DATA_RESTART_REQUIRED, None)
+
+
 def _read_bundled_core_ui_asset(path: str) -> tuple[bytes, str] | None:
     """Read a Core-owned UI asset without depending on the add-on process."""
     component_root = Path(__file__).resolve().parent
@@ -1081,14 +1089,34 @@ def _register_services(hass: HomeAssistant) -> None:
         manifest = await hass.async_add_executor_job(
             _installed_manifest_sync, hass, domain
         )
-        restart_required = not bool(
+        core_runtime = bool(
             isinstance(manifest, dict)
             and isinstance(manifest.get("joulina"), dict)
             and manifest["joulina"].get("runtime")
             in {"joulina_core", "joulina_addon"}
         )
-        if restart_required:
-            hass.data[DATA_RESTART_REQUIRED] = True
+        restart_required = False
+        if not core_runtime and domain in hass.config.components:
+            entries = list(hass.config_entries.async_entries(domain))
+            unloaded = all(
+                [await hass.config_entries.async_unload(item.entry_id) for item in entries]
+            ) if entries else True
+            if unloaded:
+                from homeassistant.loader import async_clear_custom_components_cache
+                from homeassistant.setup import async_setup_component
+
+                async_clear_custom_components_cache(hass)
+                await hass.async_add_executor_job(
+                    _forget_loaded_integration_sync, hass, domain
+                )
+                if domain in hass.config.components:
+                    hass.config.components.remove(domain)
+                importlib.invalidate_caches()
+                loaded = await async_setup_component(hass, domain, {})
+                restart_required = not loaded
+            else:
+                restart_required = True
+        _set_restart_required(hass, restart_required)
         return {
             "success": True,
             "domain": domain,
@@ -1146,10 +1174,13 @@ def _register_services(hass: HomeAssistant) -> None:
             if isinstance(installed_manifest, dict)
             else None
         )
-        if isinstance(panel, dict) and panel.get("path") and frontend.async_panel_exists(
-            hass, str(panel["path"]).strip("/")
-        ):
-            frontend.async_remove_panel(hass, str(panel["path"]).strip("/"))
+        panel_path = (
+            str(panel["path"]).strip("/")
+            if isinstance(panel, dict) and panel.get("path")
+            else str(target.get("launch_path") or "").strip("/")
+        )
+        if panel_path and frontend.async_panel_exists(hass, panel_path):
+            frontend.async_remove_panel(hass, panel_path)
         core_runtime = bool(
             isinstance(installed_manifest, dict)
             and isinstance(installed_manifest.get("joulina"), dict)
@@ -1173,14 +1204,15 @@ def _register_services(hass: HomeAssistant) -> None:
                 )
                 if domain in hass.config.components:
                     hass.config.components.remove(domain)
+                for service in list(hass.services.async_services().get(domain, {})):
+                    hass.services.async_remove(domain, service)
         else:
             for config_entry in hass.config_entries.async_entries(domain):
                 await hass.config_entries.async_remove(config_entry.entry_id)
         backup = await hass.async_add_executor_job(
             _uninstall_component_sync, hass, domain
         )
-        if restart_required:
-            hass.data[DATA_RESTART_REQUIRED] = True
+        _set_restart_required(hass, restart_required)
         return {
             "success": True,
             "domain": domain,
@@ -1367,7 +1399,31 @@ def _register_services(hass: HomeAssistant) -> None:
                 except Exception:  # noqa: BLE001 - restart remains the safe fallback
                     activation_pending = True
             elif result.domain in hass.config.components:
-                auto_configured = await _auto_configure_domain(hass, result.domain)
+                entries = list(hass.config_entries.async_entries(result.domain))
+                unloaded = all(
+                    [await hass.config_entries.async_unload(entry.entry_id) for entry in entries]
+                ) if entries else True
+                if unloaded:
+                    from homeassistant.loader import async_clear_custom_components_cache
+                    from homeassistant.setup import async_setup_component
+
+                    async_clear_custom_components_cache(hass)
+                    await hass.async_add_executor_job(
+                        _forget_loaded_integration_sync, hass, result.domain
+                    )
+                    hass.config.components.remove(result.domain)
+                    importlib.invalidate_caches()
+                    loaded = await async_setup_component(hass, result.domain, {})
+                    if loaded:
+                        auto_configured = await _auto_configure_domain(
+                            hass, result.domain
+                        )
+                        activation_pending = not auto_configured
+                        restart_required = False
+                    else:
+                        activation_pending = True
+                else:
+                    activation_pending = True
             else:
                 activation_pending = True
         return {
@@ -1472,8 +1528,7 @@ def _register_services(hass: HomeAssistant) -> None:
         if root_id not in resolution.order:
             results.append(await _install_connection(entry, connection))
         restart_required = any(result["restart_required"] for result in results)
-        if restart_required:
-            hass.data[DATA_RESTART_REQUIRED] = True
+        _set_restart_required(hass, restart_required)
         primary = results[-1]
         return {
             **primary,

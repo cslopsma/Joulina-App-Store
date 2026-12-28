@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.45
+
+- Apply one persistent lifecycle invariant: restart is requested only after a real legacy unload/reload failure.
+- Live reload adapter updates and rollbacks, remove legacy services/panels on uninstall, and clear stale restart state after every successful lifecycle action.
+
 ## 1.7.44
 
 - Use Home Assistant's supported `ComponentSet.remove()` API after successful live uninstall cleanup.
