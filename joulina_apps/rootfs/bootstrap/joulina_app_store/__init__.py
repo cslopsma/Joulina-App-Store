@@ -1017,6 +1017,7 @@ def _register_services(hass: HomeAssistant) -> None:
             DOMAIN,
             "get_store",
             _get_store,
+            schema=vol.Schema({vol.Optional("refresh", default=False): bool}),
             supports_response=SupportsResponse.ONLY,
         )
         async_register_admin_service(

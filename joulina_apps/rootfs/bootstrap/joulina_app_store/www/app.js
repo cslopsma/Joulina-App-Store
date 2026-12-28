@@ -5,6 +5,7 @@ class JoulinaAppStore extends HTMLElement {
     this.state = { loading: true, busy: false, apps: [], repositories: [], auth: {}, capabilities: {}, capability_grants: [], core_modules: [] };
     this._showAdminActions = false;
     this._error = "";
+    this._accessDraft = {token: "", expires_at: ""};
   }
 
   set hass(value) {
@@ -55,6 +56,7 @@ class JoulinaAppStore extends HTMLElement {
         };
       });
       this.state = { ...store, loading: false, busy: false };
+      this._accessDraft.expires_at ||= String(store.auth?.expires_at || "");
       this._loaded = true;
     } catch (error) {
       this.state = {
@@ -309,7 +311,7 @@ class JoulinaAppStore extends HTMLElement {
       <form class="access-form global-access">
         <div class="form-section">
           <div><span class="step">01</span><h2>GitHub-sleutel</h2><p>Fine-grained token met alleen-lezenrecht op Contents voor de Joulina-apps.</p></div>
-          <div class="access-fields"><label><span>Toegangssleutel</span><div class="secret-input"><input name="token" type="password" placeholder="${auth.token_configured ? "Plak nieuwe sleutel om te vervangen" : "Plak sleutel hier"}" autocomplete="new-password"><button type="button" class="reveal" data-action="reveal" title="Sleutel tonen" aria-label="Sleutel tonen"><ha-icon icon="mdi:eye-outline"></ha-icon></button></div></label><label><span>Geldig tot</span><input name="expires_at" type="date" value="${this.escape(auth.expires_at || "")}"></label>${auth.expires_at ? `<small class="expiry-note ${auth.expired ? "expired" : auth.days_left <= 14 ? "soon" : ""}">${auth.expired ? "Verlopen" : `${auth.days_left} dagen resterend`} · ${this.escape(auth.expires_at)}</small>` : `<small class="expiry-note">Geen einddatum opgeslagen.</small>`}</div>
+          <div class="access-fields"><label><span>Toegangssleutel</span><div class="secret-input"><input name="token" type="password" value="${this.escape(this._accessDraft.token)}" placeholder="${auth.token_configured ? "Plak nieuwe sleutel om te vervangen" : "Plak sleutel hier"}" autocomplete="new-password"><button type="button" class="reveal" data-action="reveal" title="Sleutel tonen" aria-label="Sleutel tonen"><ha-icon icon="mdi:eye-outline"></ha-icon></button></div></label><label><span>Geldig tot</span><input name="expires_at" type="date" value="${this.escape(this._accessDraft.expires_at || auth.expires_at || "")}"></label>${auth.expires_at ? `<small class="expiry-note ${auth.expired ? "expired" : auth.days_left <= 14 ? "soon" : ""}">${auth.expired ? "Verlopen" : `${auth.days_left} dagen resterend`} · ${this.escape(auth.expires_at)}</small>` : `<small class="expiry-note">Geen einddatum opgeslagen.</small>`}</div>
         </div>
         <div class="form-actions">${auth.token_configured ? `<button type="button" class="text-button danger" data-action="clear-key">Sleutel verwijderen</button>` : ""}<button class="primary" type="submit" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:check"></ha-icon> Sleutel opslaan</button></div>
       </form>
@@ -520,7 +522,13 @@ class JoulinaAppStore extends HTMLElement {
     this.querySelectorAll("[data-view]").forEach((button) => {
       button.addEventListener("click", () => { this.view = button.dataset.view; this.render(); });
     });
-    this.querySelector(".global-access")?.addEventListener("submit", (event) => this.saveAccess(event));
+    const accessForm = this.querySelector(".global-access");
+    accessForm?.querySelectorAll("input[name=token], input[name=expires_at]").forEach((input) => {
+      input.addEventListener("input", () => {
+        this._accessDraft[input.name] = input.value;
+      });
+    });
+    accessForm?.addEventListener("submit", (event) => this.saveAccess(event));
     this.querySelector(".repository-form")?.addEventListener("submit", (event) => this.saveRepository(event));
     this.querySelector(".capability-form")?.addEventListener("submit", (event) => this.saveCapabilityGrants(event));
     this.querySelectorAll("[data-action]").forEach((button) => {
@@ -537,6 +545,7 @@ class JoulinaAppStore extends HTMLElement {
       const token = form.get("token") || "";
       if (!token) throw new Error("Plak de nieuwe GitHub-toegangssleutel; bestaande sleutels worden nooit getoond");
       await this.call("save_access_key", { token, token_expires_at: form.get("expires_at") || "" });
+      this._accessDraft = {token: "", expires_at: String(form.get("expires_at") || "")};
       this._error = "";
       await this.load({ quiet: true });
     } catch (error) {
@@ -682,6 +691,7 @@ class JoulinaAppStore extends HTMLElement {
     if (name === "clear-key") {
       if (!confirm("Globale GitHub-toegangssleutel verwijderen?")) return;
       await this.call("save_access_key", { token: "", clear_token: true });
+      this._accessDraft = {token: "", expires_at: ""};
       await this.load({ quiet: true });
       return;
     }

@@ -1,6 +1,12 @@
 get_store:
   name: Read Joulina Apps catalog
   description: Return the official catalog, custom repositories, and safe access status.
+  fields:
+    refresh:
+      name: Refresh private catalog
+      required: false
+      selector:
+        boolean:
 save_access_key:
   name: Save global GitHub access key
   description: Save or clear the access key used for official and custom private apps.
