@@ -45,6 +45,10 @@ class UpdateError(Exception):
     """A recoverable private release update failure."""
 
 
+class RepositoryAccessError(UpdateError):
+    """The configured key cannot read the private app repository."""
+
+
 @dataclass(frozen=True)
 class ReleaseInfo:
     """Validated release metadata and asset URLs."""
@@ -170,8 +174,18 @@ class JoulinaAppStore:
         session = async_get_clientsession(self.hass)
         url = f"{GITHUB_API}/repos/{self.repository}/releases/latest"
         async with session.get(url, headers=self.headers) as response:
+            if response.status in (401, 403):
+                raise RepositoryAccessError("Geen leestoegang tot deze repository")
             if response.status == 404:
-                raise UpdateError("Release or repository not found; check token permissions")
+                repository_url = f"{GITHUB_API}/repos/{self.repository}"
+                async with session.get(repository_url, headers=self.headers) as repo_response:
+                    if repo_response.status in (401, 403, 404):
+                        raise RepositoryAccessError("Geen leestoegang tot deze repository")
+                    if repo_response.status != 200:
+                        raise UpdateError(
+                            f"GitHub repository request failed with HTTP {repo_response.status}"
+                        )
+                raise UpdateError("Repository heeft nog geen gepubliceerde release")
             if response.status != 200:
                 raise UpdateError(f"GitHub release request failed with HTTP {response.status}")
             return parse_release(await response.json(), self.repository)

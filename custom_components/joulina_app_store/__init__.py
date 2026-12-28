@@ -18,6 +18,7 @@ from homeassistant.core import ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.service import async_register_admin_service
 
+from .catalog import CatalogError, async_load_catalog
 from .const import (
     ACCESS_REQUEST_URL,
     CONF_CAPABILITY_GRANTS,
@@ -38,7 +39,13 @@ from .contracts import (
     contracts_from_catalog,
     resolve_dependencies,
 )
-from .store import JoulinaAppStore, UpdateError, clear_install_progress, normalize_version
+from .store import (
+    JoulinaAppStore,
+    RepositoryAccessError,
+    UpdateError,
+    clear_install_progress,
+    normalize_version,
+)
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -292,9 +299,34 @@ def _rollback_sync(hass: HomeAssistant, domain: str) -> str:
     return str(manifest.get("version") or backups[-1])
 
 
-def _catalog_connections(entry: ConfigEntry | None) -> list[dict[str, Any]]:
-    """Return official and custom Joulina app definitions."""
-    return [*(dict(app) for app in OFFICIAL_APPS), *_custom_repositories(entry)]
+async def _official_catalog(
+    hass: HomeAssistant,
+    entry: ConfigEntry | None,
+    *,
+    force: bool = False,
+) -> tuple[str, list[dict[str, Any]], str | None]:
+    """Load official apps only through the configured private GitHub access key."""
+    if entry is None:
+        return "", [], "Voeg in Toegang een GitHub-toegangssleutel toe"
+    token = _token_for(entry, {})
+    if not token:
+        return "", [], "De GitHub-toegangssleutel ontbreekt of is verlopen"
+    try:
+        return await async_load_catalog(hass, token, force=force)
+    except CatalogError as err:
+        return "", [], str(err)
+
+
+async def _catalog_connections(
+    hass: HomeAssistant,
+    entry: ConfigEntry | None,
+    official_apps: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Return authenticated official apps and configured custom repositories."""
+    official = official_apps
+    if official is None:
+        _, official, _ = await _official_catalog(hass, entry)
+    return [*(dict(app) for app in official or []), *_custom_repositories(entry)]
 
 
 def _store_entry(hass: HomeAssistant) -> ConfigEntry | None:
@@ -376,9 +408,12 @@ def _register_services(hass: HomeAssistant) -> None:
         global_token_configured = bool(entry and entry.data.get(CONF_TOKEN))
         expires_at = str(entry.data.get(CONF_TOKEN_EXPIRES_AT) or "") if entry else ""
         days_left = _token_days_left(expires_at)
+        catalog_version, official_apps, catalog_error = await _official_catalog(
+            hass, entry, force=bool(call.data.get("refresh"))
+        )
         apps: list[dict[str, Any]] = []
 
-        for official in OFFICIAL_APPS:
+        for official in official_apps:
             connection = dict(official)
             await _append_app(apps, connection, entry, official=True)
         for connection in custom:
@@ -509,6 +544,11 @@ def _register_services(hass: HomeAssistant) -> None:
             },
             "repositories": repositories,
             "addons": [dict(addon) for addon in OFFICIAL_ADDONS],
+            "catalog": {
+                "version": catalog_version or None,
+                "private": True,
+                "error": catalog_error,
+            },
             "capabilities": capability_registry,
             "capability_grants": sorted(grants),
             "core_modules": core_modules,
@@ -529,21 +569,40 @@ def _register_services(hass: HomeAssistant) -> None:
         official: bool,
     ) -> None:
         repository = str(connection.get(CONF_REPOSITORY) or "")
+        kind = str(connection.get("kind") or "home_assistant_app")
         token = _token_for(config_entry, connection)
         domain = str(connection.get("domain") or "") or None
-        installed = await _installed_version(hass, domain)
-        latest = installed
-        release_url = None
+        browser_extension = kind == "browser_extension"
+        installed = (
+            "0.0.0"
+            if browser_extension
+            else await _installed_version(hass, domain)
+        )
+        latest = str(connection.get("latest_version") or installed)
+        release_url = str(connection.get("release_url") or "") or None
         error = None
-        if token:
-            try:
-                release = await JoulinaAppStore(hass, repository, token).latest_release()
-                latest = release.version
-                release_url = release.release_url
-            except UpdateError as err:
-                error = str(err)
-        else:
-            error = "Voeg eerst een GitHub-toegangssleutel toe"
+        repository_access = "available" if browser_extension else "missing"
+        access_message = None
+        if not browser_extension:
+            if token:
+                try:
+                    release = await JoulinaAppStore(hass, repository, token).latest_release()
+                    latest = release.version
+                    release_url = release.release_url
+                    repository_access = "available"
+                except RepositoryAccessError as err:
+                    repository_access = "denied"
+                    error = str(err)
+                    access_message = (
+                        "De sleutel uit Toegang heeft geen leestoegang tot deze repository."
+                    )
+                except UpdateError as err:
+                    repository_access = "unavailable"
+                    error = str(err)
+                    access_message = "Release-informatie is tijdelijk niet beschikbaar."
+            else:
+                error = "Voeg eerst een GitHub-toegangssleutel toe"
+                access_message = "Voeg in Toegang een GitHub-toegangssleutel toe."
 
         latest_version = AwesomeVersion(normalize_version(latest))
         installed_version = AwesomeVersion(normalize_version(installed))
@@ -575,6 +634,7 @@ def _register_services(hass: HomeAssistant) -> None:
                     "App uit een private custom Joulina-repository.",
                 ),
                 "repository": repository,
+                "kind": kind,
                 "official": official,
                 "dependencies": list(connection.get("dependencies", [])),
                 "joulina": connection.get("joulina") or {},
@@ -594,9 +654,12 @@ def _register_services(hass: HomeAssistant) -> None:
                 "latest_version": latest,
                 "update_available": latest_version > installed_version,
                 "release_url": release_url,
+                "install_url": connection.get("install_url"),
                 "launch_path": connection.get("launch_path"),
-                "token_configured": bool(token),
-                "connected": bool(token) and error is None,
+                "repository_access": repository_access,
+                "access_message": access_message,
+                "token_configured": bool(token) or browser_extension,
+                "connected": repository_access == "available",
                 "error": error,
             }
         )
@@ -689,7 +752,7 @@ def _register_services(hass: HomeAssistant) -> None:
         """Remove one app while blocking installed consumers of its capabilities."""
         domain = str(call.data["domain"]).strip()
         entry = _store_entry(hass)
-        connections = _catalog_connections(entry)
+        connections = await _catalog_connections(hass, entry)
         target = next(
             (
                 connection
@@ -748,7 +811,7 @@ def _register_services(hass: HomeAssistant) -> None:
         consumer_id = str(call.data["consumer"])
         capability = str(call.data["capability"])
         endpoint = str(call.data["service"])
-        contracts = contracts_from_catalog(_catalog_connections(entry))
+        contracts = contracts_from_catalog(await _catalog_connections(hass, entry))
         try:
             resolution = resolve_dependencies(
                 consumer_id,
@@ -866,7 +929,7 @@ def _register_services(hass: HomeAssistant) -> None:
         entry = _store_entry(hass)
         if entry is None:
             raise HomeAssistantError("Open Toegang in Joulina Apps before installing")
-        connections = _catalog_connections(entry)
+        connections = await _catalog_connections(hass, entry)
         connection = next(
             (
                 item

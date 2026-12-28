@@ -9,9 +9,10 @@ This repository contains no tracker logic, Google account flow, account keys, re
 ## Interface
 
 - **Apps** separates official Joulina apps from custom private repositories and provides one open/install/update action per app.
+- The official app catalog lives in the private `cslopsma/Joulina-Catalog` repository and is fetched only with the read-only GitHub key configured under **Toegang**. Catalog updates need no Core release or Home Assistant restart.
 - Apps declare versioned `joulina` contracts with capabilities, services, events, hard/optional requirements, and privacy permissions.
 - The Store resolves providers, detects conflicts and cycles, installs dependencies first, and supports rollback to a verified backup.
-- **Toegang** stores one global masked GitHub access key, shows its expiry date and remaining days, manages custom repositories, and authorizes scoped app-to-app data access.
+- **Toegang** stores one global masked GitHub access key, shows its expiry date and remaining days, unlocks the private catalog, manages custom repositories, and authorizes scoped app-to-app data access. The key must include read-only Contents access to `Joulina-Catalog` and every private app repository being installed.
 - The Store only returns safe metadata to the browser. Token contents and private app keys stay in Home Assistant.
 - The old separate Joulina update entity is replaced by the App Store panel.
 

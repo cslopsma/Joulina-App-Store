@@ -38,6 +38,7 @@ STORE_MODULE = importlib.util.module_from_spec(STORE_SPEC)
 sys.modules[STORE_SPEC.name] = STORE_MODULE
 STORE_SPEC.loader.exec_module(STORE_MODULE)
 JoulinaAppStore = STORE_MODULE.JoulinaAppStore
+RepositoryAccessError = STORE_MODULE.RepositoryAccessError
 UpdateError = STORE_MODULE.UpdateError
 expected_checksum = STORE_MODULE.expected_checksum
 parse_release = STORE_MODULE.parse_release
@@ -109,6 +110,54 @@ def archive_bytes(entries: dict[str, bytes]) -> bytes:
         for name, content in entries.items():
             archive.writestr(name, content)
     return buffer.getvalue()
+
+
+class FakeGitHubResponse:
+    """Minimal async GitHub response context manager."""
+
+    def __init__(self, status: int, body: dict | None = None) -> None:
+        self.status = status
+        self.body = body or {}
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_args):
+        return False
+
+    async def json(self):
+        return self.body
+
+
+class FakeGitHubSession:
+    """Return configured responses for release and repository probes."""
+
+    def __init__(self, release_status: int, repository_status: int) -> None:
+        self.release_status = release_status
+        self.repository_status = repository_status
+
+    def get(self, url: str, **_kwargs):
+        status = self.release_status if url.endswith("/releases/latest") else self.repository_status
+        return FakeGitHubResponse(status)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("repository_status", "expected_error"),
+    [(404, RepositoryAccessError), (200, UpdateError)],
+)
+async def test_latest_release_classifies_private_repository_404(
+    monkeypatch: pytest.MonkeyPatch, repository_status: int, expected_error: type[UpdateError]
+) -> None:
+    """A private 404 reports denied access, while an accessible repo can lack releases."""
+    session = FakeGitHubSession(404, repository_status)
+    monkeypatch.setattr(
+        "homeassistant.helpers.aiohttp_client.async_get_clientsession",
+        lambda _hass: session,
+    )
+
+    with pytest.raises(expected_error):
+        await JoulinaAppStore(object(), REPOSITORY, "key").latest_release()
 
 
 def test_parse_release_accepts_only_matching_github_assets() -> None:

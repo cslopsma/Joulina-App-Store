@@ -1,7 +1,7 @@
 """Constants for the Joulina App Store."""
 
 DOMAIN = "joulina_app_store"
-VERSION = "1.7.16"
+VERSION = "1.7.17"
 NAME = "Joulina Apps"
 PLATFORMS = ()
 DEFAULT_REPOSITORY = "cslopsma/Joulina-Tracking"
@@ -17,29 +17,4 @@ ACCESS_REQUEST_URL = (
 )
 TARGET_DOMAIN = "joulina_tracking"
 OFFICIAL_ADDONS = ()
-OFFICIAL_APPS = (
-    {
-        "id": "joulina_tracking",
-        "name": "Joulina-Tracking",
-        "description": (
-            "Live indoor tracking, Bluetooth-proxy management, Google Find My "
-            "and floorplan calibration."
-        ),
-        "repository": DEFAULT_REPOSITORY,
-        "domain": TARGET_DOMAIN,
-        "launch_path": "/joulina",
-        "dependencies": (),
-        "joulina": {
-            "auto_config": True,
-            "provides": (
-                {
-                    "capability": "presence",
-                    "version": "1.0.0",
-                    "permissions": ("presence.read", "area.read"),
-                    "services": ("joulina_tracking.get_presence",),
-                    "events": ("joulina_presence_changed",),
-                },
-            )
-        },
-    },
-)
+OFFICIAL_APPS = ()
