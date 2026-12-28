@@ -363,6 +363,51 @@ async def _auto_configure_installed_apps(hass: HomeAssistant) -> None:
             continue
 
 
+async def _live_activate_legacy_integration(
+    hass: HomeAssistant, domain: str, *, auto_configure: bool
+) -> bool:
+    """Load or reload one legacy integration without re-registering global views."""
+    from homeassistant.config_entries import ConfigEntryState
+    from homeassistant.loader import async_clear_custom_components_cache
+    from homeassistant.setup import async_setup_component
+
+    entries = list(hass.config_entries.async_entries(domain))
+    component_loaded = domain in hass.config.components
+    if component_loaded:
+        for entry in entries:
+            if (
+                entry.state is ConfigEntryState.LOADED
+                and not await hass.config_entries.async_unload(entry.entry_id)
+            ):
+                return False
+        async_clear_custom_components_cache(hass)
+        await hass.async_add_executor_job(
+            _forget_loaded_integration_sync, hass, domain
+        )
+        importlib.invalidate_caches()
+    else:
+        async_clear_custom_components_cache(hass)
+        importlib.invalidate_caches()
+        if not await async_setup_component(hass, domain, {}):
+            return False
+
+    if not entries:
+        if not auto_configure:
+            return domain in hass.config.components
+        if not await _auto_configure_domain(hass, domain):
+            return False
+        entries = list(hass.config_entries.async_entries(domain))
+
+    for entry in entries:
+        if entry.state is not ConfigEntryState.LOADED and not await hass.config_entries.async_setup(
+            entry.entry_id
+        ):
+            return False
+    return domain in hass.config.components and all(
+        entry.state is ConfigEntryState.LOADED for entry in entries
+    )
+
+
 def _installed_contract_sync(
     hass: HomeAssistant, domain: str | None
 ) -> dict[str, Any] | None:
@@ -1096,25 +1141,19 @@ def _register_services(hass: HomeAssistant) -> None:
             in {"joulina_core", "joulina_addon"}
         )
         restart_required = False
-        if not core_runtime and domain in hass.config.components:
-            entries = list(hass.config_entries.async_entries(domain))
-            unloaded = all(
-                [await hass.config_entries.async_unload(item.entry_id) for item in entries]
-            ) if entries else True
-            if unloaded:
-                from homeassistant.loader import async_clear_custom_components_cache
-                from homeassistant.setup import async_setup_component
-
-                async_clear_custom_components_cache(hass)
-                await hass.async_add_executor_job(
-                    _forget_loaded_integration_sync, hass, domain
+        if not core_runtime:
+            try:
+                activated = await _live_activate_legacy_integration(
+                    hass,
+                    domain,
+                    auto_configure=bool(
+                        isinstance(manifest, dict)
+                        and isinstance(manifest.get("joulina"), dict)
+                        and manifest["joulina"].get("auto_config") is True
+                    ),
                 )
-                if domain in hass.config.components:
-                    hass.config.components.remove(domain)
-                importlib.invalidate_caches()
-                loaded = await async_setup_component(hass, domain, {})
-                restart_required = not loaded
-            else:
+                restart_required = not activated
+            except Exception:  # noqa: BLE001 - restart only on real live activation failure
                 restart_required = True
         _set_restart_required(hass, restart_required)
         return {
@@ -1369,7 +1408,7 @@ def _register_services(hass: HomeAssistant) -> None:
         )
         auto_configured = False
         activation_pending = False
-        restart_required = result.restart_required
+        restart_required = False
         if result.core_runtime:
             for stale_entry in hass.config_entries.async_entries(result.domain):
                 await hass.config_entries.async_remove(stale_entry.entry_id)
@@ -1381,51 +1420,20 @@ def _register_services(hass: HomeAssistant) -> None:
             )
             if manifest:
                 await _register_runtime_panel(hass, manifest)
-        elif result.contract and result.contract.get("auto_config") is True:
-            if first_install and result.domain not in hass.config.components:
-                from homeassistant.loader import async_clear_custom_components_cache
-                from homeassistant.setup import async_setup_component
-
-                try:
-                    async_clear_custom_components_cache(hass)
-                    importlib.invalidate_caches()
-                    loaded = await async_setup_component(hass, result.domain, {})
-                    if loaded:
-                        auto_configured = await _auto_configure_domain(hass, result.domain)
-                        activation_pending = not auto_configured
-                        restart_required = False
-                    else:
-                        activation_pending = True
-                except Exception:  # noqa: BLE001 - restart remains the safe fallback
-                    activation_pending = True
-            elif result.domain in hass.config.components:
-                entries = list(hass.config_entries.async_entries(result.domain))
-                unloaded = all(
-                    [await hass.config_entries.async_unload(entry.entry_id) for entry in entries]
-                ) if entries else True
-                if unloaded:
-                    from homeassistant.loader import async_clear_custom_components_cache
-                    from homeassistant.setup import async_setup_component
-
-                    async_clear_custom_components_cache(hass)
-                    await hass.async_add_executor_job(
-                        _forget_loaded_integration_sync, hass, result.domain
-                    )
-                    hass.config.components.remove(result.domain)
-                    importlib.invalidate_caches()
-                    loaded = await async_setup_component(hass, result.domain, {})
-                    if loaded:
-                        auto_configured = await _auto_configure_domain(
-                            hass, result.domain
-                        )
-                        activation_pending = not auto_configured
-                        restart_required = False
-                    else:
-                        activation_pending = True
-                else:
-                    activation_pending = True
-            else:
+        elif result.restart_required or first_install:
+            try:
+                auto_configured = await _live_activate_legacy_integration(
+                    hass,
+                    result.domain,
+                    auto_configure=bool(
+                        result.contract and result.contract.get("auto_config") is True
+                    ),
+                )
+                activation_pending = not auto_configured
+                restart_required = not auto_configured
+            except Exception:  # noqa: BLE001 - restart only on real live activation failure
                 activation_pending = True
+                restart_required = True
         return {
             "success": True,
             "version": result.version,

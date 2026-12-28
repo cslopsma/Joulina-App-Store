@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.46
+
+- Use one live legacy lifecycle helper for first install, adapter updates, and rollback without re-running component-global panel/view registration.
+- Base restart state on successful config-entry reactivation, clearing stale restart requests after live reload.
+
 ## 1.7.45
 
 - Apply one persistent lifecycle invariant: restart is requested only after a real legacy unload/reload failure.
