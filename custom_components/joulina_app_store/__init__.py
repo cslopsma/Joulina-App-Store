@@ -154,6 +154,7 @@ class JoulinaRuntimePairView(HomeAssistantView):
                     "origin": str(payload.get("origin") or ""),
                     "extension_version": str(payload.get("extension_version") or ""),
                     "correlation_id": str(payload.get("correlation_id") or ""),
+                    "token_hash_prefix": str(payload.get("token_hash_prefix") or "")[:12],
                 },
             )
         except HomeAssistantError as err:

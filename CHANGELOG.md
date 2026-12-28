@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.61
+
+- Forward safe pairing token hash prefixes to Bridge runtime diagnostics without exposing the one-time token.
+
 ## 1.7.60
 
 - Fix the Logs service `name 'time' is not defined` error so Core, supervisor, and module diagnostics load and export again.
