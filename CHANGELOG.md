@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.26
+
+- Serve the Joulina Store panel assets directly from Home Assistant so the panel remains available when the Core add-on process is unavailable.
+- Start the Joulina Apps Core add-on automatically after host or Home Assistant restarts.
+
 ## 1.7.14
 
 - Never delete the remembered Chromium auth profile automatically after restarts, updates, failures, idle stops, or successful completion.

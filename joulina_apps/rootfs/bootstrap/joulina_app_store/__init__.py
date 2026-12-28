@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 from awesomeversion import AwesomeVersion
-from aiohttp import web
+from aiohttp import ClientError, ClientTimeout, web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.components.panel_custom import async_register_panel
 from homeassistant.core import ServiceCall, SupportsResponse
@@ -55,10 +55,30 @@ if TYPE_CHECKING:
 PANEL_PATH = "joulina-app-store"
 DATA_RESTART_REQUIRED = f"{DOMAIN}_restart_required"
 MODULE_RUNTIME_BASE = "http://78524d8a-joulina-apps.local.hass.io:8099"
+CORE_UI_CONTENT_TYPES = {
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".html": "text/html; charset=utf-8",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+}
+
+
+def _read_bundled_core_ui_asset(path: str) -> tuple[bytes, str] | None:
+    """Read a Core-owned UI asset without depending on the add-on process."""
+    component_root = Path(__file__).resolve().parent
+    asset_root = component_root if path.startswith("brand/") else component_root / "www"
+    target = (asset_root / path).resolve()
+    if asset_root.resolve() not in target.parents or not target.is_file():
+        return None
+    content_type = CORE_UI_CONTENT_TYPES.get(
+        target.suffix, "application/octet-stream"
+    )
+    return target.read_bytes(), content_type
 
 
 class JoulinaCoreUiView(HomeAssistantView):
-    """Authenticated proxy for GUI assets served by the Joulina Core container."""
+    """Serve Core UI locally and proxy installed app UI through the add-on."""
 
     url = "/joulina_app_store/core-ui/{path:.*}"
     name = "joulina_app_store:core-ui"
@@ -68,17 +88,36 @@ class JoulinaCoreUiView(HomeAssistantView):
         self.hass = hass
 
     async def get(self, request: web.Request, path: str) -> web.StreamResponse:
-        session = async_get_clientsession(self.hass)
-        async with session.get(f"{MODULE_RUNTIME_BASE}/ui/{path}") as response:
-            headers = {
-                key: value
-                for key in ("Content-Type", "Cache-Control")
-                if (value := response.headers.get(key))
-            }
+        bundled = await self.hass.async_add_executor_job(
+            _read_bundled_core_ui_asset, path
+        )
+        if bundled is not None:
+            body, content_type = bundled
             return web.Response(
-                body=await response.read(),
-                status=response.status,
-                headers=headers,
+                body=body,
+                headers={"Content-Type": content_type, "Cache-Control": "no-cache"},
+            )
+
+        session = async_get_clientsession(self.hass)
+        try:
+            async with session.get(
+                f"{MODULE_RUNTIME_BASE}/ui/{path}",
+                timeout=ClientTimeout(total=5),
+            ) as response:
+                headers = {
+                    key: value
+                    for key in ("Content-Type", "Cache-Control")
+                    if (value := response.headers.get(key))
+                }
+                return web.Response(
+                    body=await response.read(),
+                    status=response.status,
+                    headers=headers,
+                )
+        except (ClientError, TimeoutError):
+            return web.json_response(
+                {"ok": False, "error": "Joulina Apps Core is not running"},
+                status=503,
             )
 
 
