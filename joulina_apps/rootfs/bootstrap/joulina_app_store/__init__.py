@@ -570,9 +570,11 @@ def _register_services(hass: HomeAssistant) -> None:
     ) -> None:
         repository = str(connection.get(CONF_REPOSITORY) or "")
         kind = str(connection.get("kind") or "home_assistant_app")
+        category = str(connection.get("category") or ("addon" if kind == "addon" else "app"))
+        runtime = str(connection.get("runtime") or kind)
         token = _token_for(config_entry, connection)
         domain = str(connection.get("domain") or "") or None
-        browser_extension = kind == "browser_extension"
+        browser_extension = runtime == "browser_extension"
         installed = (
             "0.0.0"
             if browser_extension
@@ -635,6 +637,8 @@ def _register_services(hass: HomeAssistant) -> None:
                 ),
                 "repository": repository,
                 "kind": kind,
+                "category": category,
+                "runtime": runtime,
                 "official": official,
                 "dependencies": list(connection.get("dependencies", [])),
                 "joulina": connection.get("joulina") or {},

@@ -47,12 +47,23 @@ def validate_catalog(data: Any) -> tuple[str, list[dict[str, Any]]]:
         app_id = str(app.get("id") or "").strip()
         repository = str(app.get("repository") or "").strip().strip("/")
         kind = str(app.get("kind") or "home_assistant_app").strip()
+        category = str(app.get("category") or ("addon" if kind == "addon" else "app")).strip()
+        default_runtime = {
+            "home_assistant_app": "home_assistant",
+            "addon": "home_assistant_addon",
+            "browser_extension": "browser_extension",
+        }.get(kind, kind)
+        runtime = str(app.get("runtime") or default_runtime).strip()
         if not ID_PATTERN.fullmatch(app_id) or app_id in app_ids:
             raise CatalogError("Catalog app IDs must be unique lowercase identifiers")
         if not REPOSITORY_PATTERN.fullmatch(repository) or repository in repositories:
             raise CatalogError("Catalog repositories must be unique owner/repository names")
         if kind not in {"home_assistant_app", "addon", "browser_extension"}:
             raise CatalogError(f"Unsupported app kind for {app_id}")
+        if category not in {"app", "addon"}:
+            raise CatalogError(f"Unsupported app category for {app_id}")
+        if runtime not in {"home_assistant", "home_assistant_addon", "browser_extension"}:
+            raise CatalogError(f"Unsupported app runtime for {app_id}")
         name = str(app.get("name") or "").strip()
         if not name:
             raise CatalogError(f"Catalog app {app_id} has no name")
@@ -71,6 +82,8 @@ def validate_catalog(data: Any) -> tuple[str, list[dict[str, Any]]]:
         app["id"] = app_id
         app["repository"] = repository
         app["kind"] = kind
+        app["category"] = category
+        app["runtime"] = runtime
         app["name"] = name
         app["dependencies"] = dependencies
         app["joulina"] = contract

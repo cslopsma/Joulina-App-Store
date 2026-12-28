@@ -35,17 +35,17 @@ class JoulinaAppStore extends HTMLElement {
       const store = await this.call("get_store", {refresh});
       store.addons = await this.loadAddonStatus(store.addons || []);
       const catalogAddonStatus = await this.loadAddonStatus(
-        (store.apps || []).filter((app) => app.kind === "addon")
+        (store.apps || []).filter((app) => app.category === "addon" && app.runtime !== "browser_extension")
       );
       const extensionVersion = document.documentElement.dataset.joulinaExtensionVersion;
       store.apps = (store.apps || []).map((app) => {
-        const addonStatus = app.kind === "addon"
+        const addonStatus = app.category === "addon" && app.runtime !== "browser_extension"
           ? catalogAddonStatus.find((addon) => addon.id === app.id) || {}
           : {};
         return {
           ...app,
           ...addonStatus,
-          ...(app.kind === "browser_extension" && extensionVersion ? {
+          ...(app.runtime === "browser_extension" && extensionVersion ? {
             installed: true,
             installed_version: extensionVersion,
             runtime_loaded: true,
@@ -131,7 +131,7 @@ class JoulinaAppStore extends HTMLElement {
     if (app.repository_access === "denied") return { label: "Geen repository-toegang", className: "ready" };
     if (app.repository_access === "unavailable") return { label: "Repository niet bereikbaar", className: "ready" };
     if (app.repository_access === "missing") return { label: "Toegangssleutel vereist", className: "ready" };
-    if (app.kind === "browser_extension" && !app.installed) {
+    if (app.runtime === "browser_extension" && !app.installed) {
       return { label: "Installeren in browser", className: "ready" };
     }
     if (!app.installed) return { label: "Niet geïnstalleerd", className: "muted" };
@@ -157,12 +157,12 @@ class JoulinaAppStore extends HTMLElement {
     const uninstallButton = this._showAdminActions && app.installed
       ? `<button class="secondary danger-button" data-action="uninstall" data-domain="${this.escape(app.id || app.domain)}" data-name="${this.escape(app.name)}" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:trash-can-outline"></ha-icon> Verwijderen</button>`
       : "";
-    const browserInstallButton = app.kind === "browser_extension"
+    const browserInstallButton = app.runtime === "browser_extension"
       ? app.installed
         ? ""
         : `<a class="primary" href="${this.escape(app.install_url || app.release_url)}" target="_blank" rel="noreferrer"><ha-icon icon="mdi:puzzle-outline"></ha-icon> In browser installeren</a>`
       : "";
-    const storeButton = app.kind === "browser_extension" || (app.installed && !app.update_available)
+    const storeButton = app.runtime === "browser_extension" || (app.installed && !app.update_available)
       ? browserInstallButton
       : `<button class="${app.installed ? "secondary" : "primary"}" data-action="${installAction}" data-repository="${this.escape(app.repository)}" ${this.state.busy || incompatible ? "disabled" : ""}><ha-icon icon="${incompatible ? "mdi:alert-circle-outline" : installAction === "install" ? "mdi:download-outline" : "mdi:key-outline"}"></ha-icon> ${installLabel}</button>`;
 
@@ -197,7 +197,7 @@ class JoulinaAppStore extends HTMLElement {
   }
 
   renderApps() {
-    const apps = (this.state.apps || []).filter((app) => app.kind !== "addon");
+    const apps = (this.state.apps || []).filter((app) => app.category !== "addon");
     const official = apps.filter((app) => app.official);
     const custom = apps.filter((app) => !app.official);
     const catalogError = this.state.catalog?.error;
@@ -227,7 +227,7 @@ class JoulinaAppStore extends HTMLElement {
   }
 
   renderAddons() {
-    const addons = (this.state.apps || []).filter((app) => app.kind === "addon");
+    const addons = (this.state.apps || []).filter((app) => app.category === "addon");
     const legacyAddons = (this.state.addons || []).filter((addon) => !addons.some((app) => app.id === addon.id));
     const catalogError = this.state.catalog?.error;
     return `
@@ -238,7 +238,7 @@ class JoulinaAppStore extends HTMLElement {
       <div class="catalog-section"><div class="section-title"><h2>Add-ons</h2><span>Private catalogus</span></div>
         ${catalogError ? `<div class="notice"><strong>Private catalogus niet geladen</strong><p>${this.escape(catalogError)}</p></div>` : ""}
         <section class="catalog" aria-live="polite">
-          ${addons.map((addon) => `<article class="app-row"><div class="app-identity"><div class="app-mark addon-mark"><ha-icon icon="mdi:puzzle-outline"></ha-icon></div><div><div class="title-line"><h2>${this.escape(addon.name)}</h2><span class="status ${addon.repository_access === "available" ? addon.installed ? "current" : "muted" : "ready"}">${addon.repository_access === "denied" ? "Geen repository-toegang" : addon.repository_access === "unavailable" ? "Niet bereikbaar" : addon.installed ? addon.running ? "Actief" : "Geïnstalleerd" : "Niet geïnstalleerd"}</span></div><p>${this.escape(addon.description)}</p>${addon.access_message ? `<div class="contract-note error"><ha-icon icon="mdi:lock-outline"></ha-icon><span>${this.escape(addon.access_message)}</span></div>` : ""}<div class="metadata"><span>Geïnstalleerd <strong>${this.escape(addon.installed_version || "—")}</strong></span><span>Nieuwste <strong>${this.escape(addon.latest_version || "—")}</strong></span></div></div></div><div class="app-actions"><button class="primary" data-action="ensure-addon" data-addon-id="${this.escape(addon.id)}" ${addon.repository_access !== "available" || this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:${addon.installed ? "refresh" : "download-outline"}"></ha-icon> ${addon.installed ? addon.update_available ? "Bijwerken" : "Starten" : "Installeren"}</button></div></article>`).join("")}
+          ${addons.map((addon) => addon.runtime === "browser_extension" ? this.appRow(addon) : `<article class="app-row"><div class="app-identity"><div class="app-mark addon-mark"><ha-icon icon="mdi:puzzle-outline"></ha-icon></div><div><div class="title-line"><h2>${this.escape(addon.name)}</h2><span class="status ${addon.repository_access === "available" ? addon.installed ? "current" : "muted" : "ready"}">${addon.repository_access === "denied" ? "Geen repository-toegang" : addon.repository_access === "unavailable" ? "Niet bereikbaar" : addon.installed ? addon.running ? "Actief" : "Geïnstalleerd" : "Niet geïnstalleerd"}</span></div><p>${this.escape(addon.description)}</p>${addon.access_message ? `<div class="contract-note error"><ha-icon icon="mdi:lock-outline"></ha-icon><span>${this.escape(addon.access_message)}</span></div>` : ""}<div class="metadata"><span>Geïnstalleerd <strong>${this.escape(addon.installed_version || "—")}</strong></span><span>Nieuwste <strong>${this.escape(addon.latest_version || "—")}</strong></span></div></div></div><div class="app-actions"><button class="primary" data-action="ensure-addon" data-addon-id="${this.escape(addon.id)}" ${addon.repository_access !== "available" || this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:${addon.installed ? "refresh" : "download-outline"}"></ha-icon> ${addon.installed ? addon.update_available ? "Bijwerken" : "Starten" : "Installeren"}</button></div></article>`).join("")}
           ${legacyAddons.map((addon) => `<article class="app-row"><div class="app-identity"><div class="app-mark addon-mark"><ha-icon icon="mdi:puzzle-outline"></ha-icon></div><div><div class="title-line"><h2>${this.escape(addon.name)}</h2><span class="status ${addon.running ? "current" : "muted"}">${addon.running ? "Actief" : addon.installed ? "Geïnstalleerd" : "Niet geïnstalleerd"}</span></div><p>${this.escape(addon.description || "Home Assistant add-on voor Joulina.")}</p><div class="metadata"><span>Geïnstalleerd <strong>${this.escape(addon.installed_version || "—")}</strong></span><span>Nieuwste <strong>${this.escape(addon.latest_version || "—")}</strong></span></div></div></div><div class="app-actions"><button class="primary" data-action="ensure-addon-definition" data-addon-id="${this.escape(addon.id)}" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:download-outline"></ha-icon> ${addon.installed ? addon.update_available ? "Bijwerken" : "Starten" : "Installeren"}</button></div></article>`).join("")}
           ${!addons.length && !legacyAddons.length ? `<div class="empty-repositories">Er zijn nog geen Joulina-add-ons in de private catalogus gepubliceerd.</div>` : ""}
         </section>

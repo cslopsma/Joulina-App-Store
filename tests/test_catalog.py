@@ -97,6 +97,27 @@ def test_validate_catalog_accepts_browser_extension() -> None:
     assert apps[0]["kind"] == "browser_extension"
 
 
+def test_validate_catalog_separates_addon_category_from_browser_runtime() -> None:
+    """A companion add-on can run in the browser without becoming a HA add-on."""
+    _, apps = catalog.validate_catalog(
+        payload(
+            [
+                {
+                    "id": "joulina_bridge",
+                    "name": "Bridge",
+                    "repository": "owner/bridge",
+                    "kind": "browser_extension",
+                    "category": "addon",
+                    "runtime": "browser_extension",
+                    "joulina": {},
+                }
+            ]
+        )
+    )
+    assert apps[0]["category"] == "addon"
+    assert apps[0]["runtime"] == "browser_extension"
+
+
 @pytest.mark.parametrize(
     "data",
     [
