@@ -231,8 +231,8 @@ async def _register_runtime_panel(
         hass,
         frontend_url_path=path,
         webcomponent_name=component,
-        sidebar_title=str(panel.get("title") or manifest.get("name") or domain),
-        sidebar_icon=str(panel.get("icon") or "mdi:puzzle-outline"),
+        sidebar_title=None,
+        sidebar_icon=None,
         module_url=f"/joulina_app_store/core-ui/apps/{domain}/{asset}?v={VERSION}",
         require_admin=True,
     )

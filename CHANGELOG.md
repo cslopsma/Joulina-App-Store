@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.39
+
+- Keep Joulina Apps as the only Home Assistant sidebar entry; app and add-on panels remain accessible only through Joulina navigation.
+
 ## 1.7.38
 
 - Load newly installed legacy Home Assistant apps in the running process through Home Assistant's dependency-aware component setup, avoiding a first-install restart when live activation succeeds.
