@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.31
+
+- Treat activation of newly installed Home Assistant adapter code as pending until the required restart instead of reporting a failed installation.
+- Finish and clear the install progress display after a successful download and installation.
+
 ## 1.7.30
 
 - Do not block app installation or updates on ungranted permissions for optional capabilities such as the Chromium Bridge.

@@ -804,6 +804,14 @@ class JoulinaAppStore extends HTMLElement {
         if (app) await this.ensureAppDependencies(app);
         const result = await this.call("install_app", { repository });
         this.state.restart_required = result.restart_required;
+        this._activeProgress[repository] = {
+          phase: "complete",
+          label: result.activation_pending ? "Installatie gereed; herstart vereist" : "Installatie gereed",
+          percent: 100,
+          downloaded: this._activeProgress[repository]?.total || 0,
+          total: this._activeProgress[repository]?.total || 0,
+          running: false,
+        };
         this._error = "";
       } catch (error) {
         this._error = error?.message || String(error);
@@ -812,6 +820,11 @@ class JoulinaAppStore extends HTMLElement {
         this._progressPoller = null;
         this.state.busy = false;
         await this.load({ quiet: true });
+        this._activeProgress = {};
+        if (this.state.install_progress?.[repository]?.phase === "complete") {
+          delete this.state.install_progress[repository];
+        }
+        this.render();
       }
     }
   }

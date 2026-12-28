@@ -938,29 +938,18 @@ def _register_services(hass: HomeAssistant) -> None:
             entry, data={**entry.data, CONF_REPOSITORIES: repositories}
         )
         auto_configured = False
+        activation_pending = False
         if result.contract and result.contract.get("auto_config") is True:
-            try:
+            if result.domain in hass.config.components:
                 auto_configured = await _auto_configure_domain(hass, result.domain)
-            except Exception as err:  # noqa: BLE001 - report activation without hiding install
-                auto_configured = False
-                if not hass.config_entries.async_entries(result.domain):
-                    raise HomeAssistantError(
-                        f"{result.name} was installed but could not be activated: {err}"
-                    ) from err
-        if (
-            result.contract
-            and result.contract.get("auto_config") is True
-            and not auto_configured
-            and not hass.config_entries.async_entries(result.domain)
-        ):
-            raise HomeAssistantError(
-                f"{result.name} was installed but its automatic activation did not complete"
-            )
+            else:
+                activation_pending = True
         return {
             "success": True,
             "version": result.version,
             "domain": result.domain,
             "auto_configured": auto_configured,
+            "activation_pending": activation_pending,
             "backup": str(result.backup_path) if result.backup_path else None,
             "restart_required": True,
         }
