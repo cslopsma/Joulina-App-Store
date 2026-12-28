@@ -132,7 +132,7 @@ class JoulinaAppStore extends HTMLElement {
       return { label: "Installeren in browser", className: "ready" };
     }
     if (!app.installed) {
-      if (app.repository_access === "denied") return { label: "Geen repository-toegang", className: "ready" };
+      if (app.repository_access === "denied") return { label: "Repo-rechten vereist", className: "ready" };
       if (app.repository_access === "unavailable") return { label: "Repository niet bereikbaar", className: "ready" };
       if (app.repository_access === "missing") return { label: "Toegangssleutel vereist", className: "ready" };
       return { label: "Niet geïnstalleerd", className: "muted" };
@@ -147,9 +147,17 @@ class JoulinaAppStore extends HTMLElement {
     const status = this.status(app);
     const accessBlocked = Boolean(app.blocked_permissions?.length);
     const incompatible = Boolean(app.dependency_error);
-    const canInstall = app.token_configured && app.connected && !accessBlocked && !incompatible;
     const installAction = accessBlocked || !app.token_configured || !app.connected ? "access" : "install";
-    const installLabel = app.repository_access && app.repository_access !== "available" ? "Toegang regelen" : incompatible ? "Niet compatibel" : accessBlocked ? "Toegang regelen" : app.installed ? "Bijwerken" : "Installeren";
+    const accessLabel = app.token_configured ? "Repo-rechten aanvullen" : "Sleutel toevoegen";
+    const installLabel = incompatible
+      ? "Niet compatibel"
+      : accessBlocked
+        ? "Toestemming regelen"
+        : app.repository_access && app.repository_access !== "available"
+          ? accessLabel
+          : app.installed
+            ? "Bijwerken"
+            : "Installeren";
     const launchButton = app.installed && app.runtime_loaded !== false
       ? `<button class="primary open" data-action="open" data-path="${this.escape(app.launch_path || "/joulina")}" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:open-in-app"></ha-icon> Openen</button>`
       : "";

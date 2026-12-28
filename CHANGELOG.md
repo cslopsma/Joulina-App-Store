@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.29
+
+- Distinguish valid catalog access from missing repository permissions for individual apps.
+- Show an added-key state as `Repo-rechten aanvullen` instead of implying that no key exists.
+
 ## 1.7.28
 
 - Keep installed apps openable without repository access and apply access errors only to installation or update actions.

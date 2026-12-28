@@ -635,7 +635,7 @@ def _register_services(hass: HomeAssistant) -> None:
             except RepositoryAccessError as err:
                 repository_access = "denied"
                 error = str(err)
-                access_message = "De sleutel uit Toegang heeft geen leestoegang tot deze repository."
+                access_message = "De sleutel leest de catalogus, maar heeft geen leestoegang tot deze repository."
             except UpdateError as err:
                 repository_access = "unavailable"
                 error = str(err)
