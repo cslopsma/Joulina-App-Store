@@ -3,22 +3,29 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
+import queue
 import re
+import secrets
 import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import venv
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 COMPONENTS = Path("/config/custom_components")
 RUNTIME_ROOT = Path("/data/joulina_modules")
 STATUS_PATH = Path("/config/.joulina_core/modules.json")
+GATEWAY_TOKEN_PATH = Path("/config/.joulina_core/gateway-token")
 POLL_SECONDS = 3
 RESTART_DELAY_SECONDS = 10
 SAFE_NAME = re.compile(r"[a-z0-9_]+")
@@ -26,6 +33,10 @@ SAFE_ENTRYPOINT = re.compile(r"[A-Za-z0-9_./-]+\.py")
 SAFE_REQUIREMENT = re.compile(
     r"[A-Za-z0-9_.-]+(?:\[[A-Za-z0-9_,.-]+\])?(?:==|~=|>=|<=|>|<).+"
 )
+GATEWAY_HOST = "0.0.0.0"
+GATEWAY_PORT = 8099
+MAX_REQUEST_BYTES = 1024 * 1024
+MODULE_TIMEOUT_SECONDS = 45
 
 
 @dataclass
@@ -41,6 +52,9 @@ class RunningModule:
     spec: dict[str, Any]
     restart_at: float = 0
     error: str | None = None
+    request_lock: threading.Lock = field(default_factory=threading.Lock)
+    response_queue: queue.Queue[str] = field(default_factory=queue.Queue)
+    response_reader: threading.Thread | None = None
 
 
 def log(message: str) -> None:
@@ -150,7 +164,14 @@ def start_module(source: Path, spec: dict[str, Any], digest: str) -> RunningModu
         }
     )
     process = subprocess.Popen(
-        [str(python), str(entrypoint)], cwd=source, env=env
+        [str(python), str(entrypoint)],
+        cwd=source,
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=None,
+        text=True,
+        bufsize=1,
     )
     log(f"started {key} pid={process.pid}")
     return RunningModule(key, source, digest, process, python, entrypoint, spec)
@@ -168,6 +189,121 @@ def stop_module(module: RunningModule) -> None:
         process.kill()
         process.wait(timeout=5)
     log(f"stopped {module.key}")
+
+
+def ensure_response_reader(module: RunningModule) -> None:
+    """Start one stdout reader for portable timed module responses."""
+    if module.response_reader and module.response_reader.is_alive():
+        return
+    process = module.process
+    if process is None or process.stdout is None:
+        raise RuntimeError("Runtime module is not running")
+
+    def read_responses() -> None:
+        for line in process.stdout:
+            module.response_queue.put(line)
+        module.response_queue.put("")
+
+    module.response_reader = threading.Thread(
+        target=read_responses,
+        name=f"joulina-module-reader-{module.key}",
+        daemon=True,
+    )
+    module.response_reader.start()
+
+
+def call_module(
+    running: dict[str, RunningModule], owner: str, module_id: str, operation: str, payload: Any
+) -> dict[str, Any]:
+    """Send one JSON-RPC line to an app-owned module process."""
+    key = f"{owner}.{module_id}"
+    module = running.get(key)
+    process = module.process if module else None
+    if process is None or process.poll() is not None or process.stdin is None or process.stdout is None:
+        raise RuntimeError("Runtime module is not running")
+    request = {"operation": operation, "payload": payload}
+    with module.request_lock:
+        ensure_response_reader(module)
+        process.stdin.write(json.dumps(request, ensure_ascii=False) + "\n")
+        process.stdin.flush()
+        try:
+            line = module.response_queue.get(timeout=MODULE_TIMEOUT_SECONDS)
+        except queue.Empty as err:
+            raise TimeoutError("Runtime module request timed out") from err
+        if not line:
+            raise RuntimeError("Runtime module closed its protocol stream")
+        response = json.loads(line)
+    if not isinstance(response, dict):
+        raise RuntimeError("Runtime module returned an invalid response")
+    if response.get("ok") is False:
+        raise RuntimeError(str(response.get("error") or "Runtime module request failed"))
+    return response
+
+
+def ensure_gateway_token() -> str:
+    """Create or reuse the private token shared with the Home Assistant adapter."""
+    GATEWAY_TOKEN_PATH.parent.mkdir(parents=True, exist_ok=True)
+    if GATEWAY_TOKEN_PATH.is_file():
+        token = GATEWAY_TOKEN_PATH.read_text(encoding="utf-8").strip()
+        if token:
+            return token
+    token = secrets.token_urlsafe(48)
+    GATEWAY_TOKEN_PATH.write_text(token, encoding="utf-8")
+    GATEWAY_TOKEN_PATH.chmod(0o600)
+    return token
+
+
+def start_gateway(
+    running: dict[str, RunningModule], errors: dict[str, str]
+) -> ThreadingHTTPServer:
+    """Expose generic module RPC inside the private add-on network only."""
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, _format: str, *_args: Any) -> None:
+            return
+
+        def send_json(self, status: int, body: dict[str, Any]) -> None:
+            payload = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_POST(self) -> None:
+            provided_token = self.headers.get("X-Joulina-Gateway-Token", "")
+            if not hmac.compare_digest(provided_token, self.server.gateway_token):
+                self.send_json(403, {"ok": False, "error": "forbidden"})
+                return
+            path = urlparse(self.path).path.strip("/").split("/")
+            if len(path) != 5 or path[:2] != ["v1", "modules"]:
+                self.send_json(404, {"ok": False, "error": "not_found"})
+                return
+            owner, module_id, operation = path[2:]
+            if any(SAFE_NAME.fullmatch(value) is None for value in (owner, module_id, operation)):
+                self.send_json(400, {"ok": False, "error": "invalid_identity"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > MAX_REQUEST_BYTES:
+                    raise ValueError("invalid request size")
+                request = json.loads(self.rfile.read(length).decode("utf-8-sig"))
+                if not isinstance(request, dict):
+                    raise ValueError("request body must be an object")
+                result = call_module(running, owner, module_id, operation, request)
+                self.send_json(200, {"ok": True, **result})
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError) as err:
+                self.send_json(400, {"ok": False, "error": str(err)})
+            except TimeoutError as err:
+                self.send_json(504, {"ok": False, "error": str(err)})
+            except RuntimeError as err:
+                status = 503 if f"{owner}.{module_id}" not in errors else 500
+                self.send_json(status, {"ok": False, "error": str(err)})
+
+    server = ThreadingHTTPServer((GATEWAY_HOST, GATEWAY_PORT), Handler)
+    server.gateway_token = ensure_gateway_token()
+    threading.Thread(target=server.serve_forever, name="joulina-module-gateway", daemon=True).start()
+    log(f"module gateway listening on {GATEWAY_HOST}:{GATEWAY_PORT}")
+    return server
 
 
 def write_status(running: dict[str, RunningModule], errors: dict[str, str]) -> None:
@@ -198,6 +334,7 @@ def main() -> int:
     RUNTIME_ROOT.mkdir(parents=True, exist_ok=True)
     running: dict[str, RunningModule] = {}
     errors: dict[str, str] = {}
+    gateway = start_gateway(running, errors)
     stopping = False
 
     def request_stop(_signum: int, _frame: Any) -> None:
@@ -253,6 +390,8 @@ def main() -> int:
         write_status(running, errors)
         time.sleep(POLL_SECONDS)
 
+    gateway.shutdown()
+    gateway.server_close()
     for module in running.values():
         stop_module(module)
     return 0

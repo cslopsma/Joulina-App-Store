@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -67,6 +68,51 @@ def test_discover_rejects_unsafe_entrypoint(tmp_path) -> None:
     MODULE.COMPONENTS = tmp_path
 
     assert MODULE.discover() == {}
+
+
+def test_gateway_token_is_persisted(tmp_path) -> None:
+    MODULE.GATEWAY_TOKEN_PATH = tmp_path / "gateway-token"
+    first = MODULE.ensure_gateway_token()
+    second = MODULE.ensure_gateway_token()
+    assert first
+    assert first == second
+    assert MODULE.GATEWAY_TOKEN_PATH.read_text() == first
+
+
+def test_call_module_uses_json_rpc_stdio(tmp_path) -> None:
+    module_file = tmp_path / "module.py"
+    module_file.write_text(
+        "import json, sys\n"
+        "for line in sys.stdin:\n"
+        "    request=json.loads(line)\n"
+        "    print(json.dumps({'ok': True, 'result': request}), flush=True)\n"
+    )
+    process = subprocess.Popen(
+        [sys.executable, str(module_file)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    running = MODULE.RunningModule(
+        key="joulina_test.ping",
+        source=tmp_path,
+        fingerprint="test",
+        process=process,
+        python=Path(sys.executable),
+        entrypoint=module_file,
+        spec={"owner": "joulina_test", "id": "ping"},
+    )
+    try:
+        response = MODULE.call_module(
+            {running.key: running}, "joulina_test", "ping", "echo", {"value": 42}
+        )
+        assert response["result"] == {
+            "operation": "echo",
+            "payload": {"value": 42},
+        }
+    finally:
+        process.terminate()
+        process.wait(timeout=5)
 
 
 def test_validate_requirements_rejects_direct_urls(tmp_path) -> None:

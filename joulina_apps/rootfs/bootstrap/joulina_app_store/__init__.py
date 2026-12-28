@@ -17,6 +17,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.panel_custom import async_register_panel
 from homeassistant.core import ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service import async_register_admin_service
 
 from .catalog import CatalogError, async_load_catalog
@@ -54,6 +55,7 @@ if TYPE_CHECKING:
 
 PANEL_PATH = "joulina-app-store"
 DATA_RESTART_REQUIRED = f"{DOMAIN}_restart_required"
+MODULE_RUNTIME_BASE = "http://78524d8a-joulina-apps.local.hass.io:8099"
 
 
 def _frontend_cache_key(component_dir: Path) -> str:
@@ -928,6 +930,35 @@ def _register_services(hass: HomeAssistant) -> None:
             "restart_required": True,
         }
 
+    async def _call_runtime_module(call: ServiceCall) -> dict[str, Any]:
+        """Forward one generic operation to an app-owned runtime module."""
+        owner = str(call.data["owner"])
+        module_id = str(call.data["module"])
+        operation = str(call.data["operation"])
+        if any(
+            re.fullmatch(r"[a-z][a-z0-9_]+", value) is None
+            for value in (owner, module_id, operation)
+        ):
+            raise HomeAssistantError("Invalid runtime module identity")
+        token_path = Path(hass.config.path(".joulina_core", "gateway-token"))
+        try:
+            gateway_token = await hass.async_add_executor_job(
+                token_path.read_text, "utf-8"
+            )
+        except OSError as err:
+            raise HomeAssistantError("Runtime module gateway is not ready") from err
+        session = async_get_clientsession(hass)
+        async with session.post(
+            f"{MODULE_RUNTIME_BASE}/v1/modules/{owner}/{module_id}/{operation}",
+            json=call.data.get("payload") or {},
+            headers={"X-Joulina-Gateway-Token": gateway_token.strip()},
+        ) as response:
+            result = await response.json(content_type=None)
+            if response.status != 200 or not isinstance(result, dict):
+                message = str(result.get("error") or "Runtime module request failed")
+                raise HomeAssistantError(message)
+            return result
+
     async def _download_addon_package(call: ServiceCall) -> dict[str, Any]:
         """Return a verified browser-extension ZIP through the configured GitHub key."""
         repository = str(call.data[CONF_REPOSITORY]).strip().strip("/")
@@ -1061,6 +1092,21 @@ def _register_services(hass: HomeAssistant) -> None:
             "get_store",
             _get_store,
             schema=vol.Schema({vol.Optional("refresh", default=False): bool}),
+            supports_response=SupportsResponse.ONLY,
+        )
+        async_register_admin_service(
+            hass,
+            DOMAIN,
+            "call_runtime_module",
+            _call_runtime_module,
+            schema=vol.Schema(
+                {
+                    vol.Required("owner"): str,
+                    vol.Required("module"): str,
+                    vol.Required("operation"): str,
+                    vol.Optional("payload", default={}): dict,
+                }
+            ),
             supports_response=SupportsResponse.ONLY,
         )
         async_register_admin_service(

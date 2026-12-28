@@ -82,6 +82,31 @@ call_capability:
       selector:
         object:
 
+call_runtime_module:
+  name: Call app runtime module
+  description: Forward one authenticated operation to an app-owned runtime module in the Joulina Core container.
+  fields:
+    owner:
+      name: Owning app domain
+      required: true
+      selector:
+        text:
+    module:
+      name: Module ID
+      required: true
+      selector:
+        text:
+    operation:
+      name: Operation
+      required: true
+      selector:
+        text:
+    payload:
+      name: Operation payload
+      required: false
+      selector:
+        object:
+
 download_addon_package:
   name: Download browser add-on package
   description: Download a checksum-verified browser-extension add-on using the configured Toegang key.
