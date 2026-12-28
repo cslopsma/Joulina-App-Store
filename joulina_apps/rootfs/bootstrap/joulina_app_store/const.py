@@ -3,7 +3,7 @@
 from homeassistant.const import Platform
 
 DOMAIN = "joulina_app_store"
-VERSION = "1.7.48"
+VERSION = "1.7.49"
 NAME = "Joulina Apps"
 SERVICE_ONLY_PLATFORMS = {
     Platform.AI_TASK,

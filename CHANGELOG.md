@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.49
+
+- Show each runtime module's owning product and purpose in Settings, explicitly distinguishing Core hosting from product-owned business logic.
+
 ## 1.7.48
 
 - Redesign Settings and Access labels around user meaning, with PID, autostart, and idle-stop moved into technical details.
