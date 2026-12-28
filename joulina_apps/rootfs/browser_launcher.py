@@ -396,7 +396,6 @@ def _record_start_error(task: asyncio.Task[None]) -> None:
 
 async def browser_health(_request: web.Request) -> web.Response:
     if runtime.state == "running" and (failure := runtime.failure_message()):
-        runtime._stop_sync()
         runtime.state = "error"
         runtime.error = failure
     logs = {}
@@ -433,10 +432,24 @@ async def proxy_websocket(request: web.Request) -> web.StreamResponse:
     runtime.touch()
     ws_server = web.WebSocketResponse()
     await ws_server.prepare(request)
-    async with ClientSession() as session, session.ws_connect(
-        f"ws://127.0.0.1:{VNC_PORT}/",
-        protocols=request.headers.getall("Sec-WebSocket-Protocol", []),
-    ) as ws_client:
+    async with ClientSession() as session:
+        ws_client = None
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                ws_client = await session.ws_connect(
+                    f"ws://127.0.0.1:{VNC_PORT}/",
+                    protocols=request.headers.getall("Sec-WebSocket-Protocol", []),
+                )
+                break
+            except (ConnectionError, OSError):
+                await asyncio.sleep(0.2)
+        if ws_client is None:
+            await ws_server.close(
+                code=1011, message=b"VNC runtime is still starting"
+            )
+            return ws_server
+
         async def client_to_server() -> None:
             async for message in ws_server:
                 runtime.touch()
@@ -464,6 +477,7 @@ async def proxy_websocket(request: web.Request) -> web.StreamResponse:
         await asyncio.gather(*pending, return_exceptions=True)
         for task in done:
             task.result()
+        await ws_client.close()
     await ws_server.close()
     return ws_server
 

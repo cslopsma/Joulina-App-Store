@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.11
+
+- Keep noVNC alive after app-module errors and retry internal websockify startup races.
+
 ## 1.7.10
 
 - Show the secured noVNC browser immediately while app-owned modules prepare in the background.
