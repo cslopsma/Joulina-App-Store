@@ -14,6 +14,7 @@ from aiohttp import ClientError, ClientTimeout, web
 from awesomeversion import AwesomeVersion
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.components.panel_custom import async_register_panel
+from homeassistant.const import Platform
 from homeassistant.core import ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -126,6 +127,7 @@ class JoulinaCoreUiView(HomeAssistantView):
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Register the App Store panel and static frontend."""
     install_virtual_platforms(__package__, PLATFORMS)
+    hass.data.pop(DATA_RESTART_REQUIRED, None)
     hass.http.register_view(JoulinaCoreUiView(hass))
     await async_register_panel(
         hass,
@@ -143,14 +145,14 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up the App Store entry and its entity platforms."""
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    """Set up the Store entry; entity platforms are loaded on first use."""
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload the App Store platforms; shared admin services remain registered."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    """Unload only runtime entity platforms that modules actually used."""
+    loaded = tuple(Platform(value) for value in registry(hass).adders)
+    return not loaded or await hass.config_entries.async_unload_platforms(entry, loaded)
 
 
 def _installed_version_sync(hass: HomeAssistant, domain: str | None) -> str:
@@ -453,15 +455,33 @@ def _register_services(hass: HomeAssistant) -> None:
     async def _sync_runtime_entities(call: ServiceCall) -> dict[str, Any]:
         owner = str(call.data["owner"] or "")
         module_id = str(call.data["module"] or "")
+        entities = list(call.data.get("entities") or [])
         if any(
             re.fullmatch(r"[a-z][a-z0-9_]+", value) is None
             for value in (owner, module_id)
         ):
             raise HomeAssistantError("Invalid runtime entity owner or module")
-        try:
-            result = await registry(hass).sync(
-                hass, owner, module_id, list(call.data.get("entities") or [])
+        runtime_registry = registry(hass)
+        requested_platforms = {
+            str(entity.get("platform") or "")
+            for entity in entities
+            if isinstance(entity, dict)
+        }
+        entry = _store_entry(hass)
+        supported = {platform.value for platform in PLATFORMS}
+        invalid = requested_platforms - supported
+        if invalid:
+            raise HomeAssistantError(
+                "Unsupported Home Assistant entity platform: " + ", ".join(sorted(invalid))
             )
+        if entry is not None:
+            missing = requested_platforms - runtime_registry.adders.keys()
+            if missing:
+                await hass.config_entries.async_forward_entry_setups(
+                    entry, tuple(Platform(value) for value in sorted(missing))
+                )
+        try:
+            result = await runtime_registry.sync(hass, owner, module_id, entities)
         except ValueError as err:
             raise HomeAssistantError(str(err)) from err
         return {"success": True, **result}
@@ -592,9 +612,6 @@ def _register_services(hass: HomeAssistant) -> None:
             }
             for connection in custom
         ]
-        runtime_restart_required = any(
-            app["installed"] and not app["runtime_loaded"] for app in apps
-        )
         return {
             "store_version": VERSION,
             "auth": {
@@ -620,9 +637,7 @@ def _register_services(hass: HomeAssistant) -> None:
             "install_progress": dict(
                 hass.data.get("joulina_app_store_install_progress", {})
             ),
-            "restart_required": bool(
-                runtime_restart_required or hass.data.get(DATA_RESTART_REQUIRED, False)
-            ),
+            "restart_required": bool(hass.data.get(DATA_RESTART_REQUIRED, False)),
             "apps": apps,
         }
 

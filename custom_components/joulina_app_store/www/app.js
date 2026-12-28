@@ -137,7 +137,8 @@ class JoulinaAppStore extends HTMLElement {
       if (app.repository_access === "missing") return { label: "Toegangssleutel vereist", className: "ready" };
       return { label: "Niet geïnstalleerd", className: "muted" };
     }
-    if (this.state.restart_required || app.runtime_loaded === false) return { label: "Herstart vereist", className: "ready" };
+    if (this.state.restart_required) return { label: "Herstart vereist", className: "ready" };
+    if (app.runtime_loaded === false) return { label: "Adapter niet geladen", className: "ready" };
     if (app.contract_health?.healthy === false) return { label: "Contract niet geladen", className: "ready" };
     if (app.update_available) return { label: "Update beschikbaar", className: "ready" };
     return { label: "Geïnstalleerd en beschikbaar", className: "current" };

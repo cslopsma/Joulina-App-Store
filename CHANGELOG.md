@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.33
+
+- Load derived Home Assistant entity platforms lazily only when a module publishes that category, avoiding invalid startup platform notifications.
+- Clear stale restart state at startup and report unloaded app adapters separately from an actual restart request.
+
 ## 1.7.32
 
 - Derive all Core entity platforms from Home Assistant's current `Platform` enum, including categories added in future HA versions.
