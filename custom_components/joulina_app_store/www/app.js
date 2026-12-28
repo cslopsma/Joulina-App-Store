@@ -72,6 +72,10 @@ class JoulinaAppStore extends HTMLElement {
   async load({ quiet = false, refresh = false } = {}) {
     const sequence = ++this._loadSequence;
     if (!quiet && !this._loaded) this.loading = true;
+    if (refresh) {
+      this.state.busy = true;
+      this._refreshing = true;
+    }
     this.render();
     try {
       if (!this._loaded) {
@@ -118,6 +122,7 @@ class JoulinaAppStore extends HTMLElement {
         this.state = {
           ...this.state,
           loading: false,
+          busy: false,
           catalog: {
             ...(this.state.catalog || {}),
             loading: false,
@@ -142,6 +147,8 @@ class JoulinaAppStore extends HTMLElement {
     } finally {
       if (sequence === this._loadSequence) {
         this.loading = false;
+        this.state.busy = false;
+        this._refreshing = false;
         this.render();
       }
     }
@@ -630,7 +637,7 @@ class JoulinaAppStore extends HTMLElement {
         productNavigation: `<button class="${this.view === "apps" ? "active" : ""}" data-view="apps"><ha-icon icon="mdi:view-grid-outline"></ha-icon> Apps</button><button class="${this.view === "addons" ? "active" : ""}" data-view="addons"><ha-icon icon="mdi:puzzle-outline"></ha-icon> Add-ons</button><button class="${this.view === "access" ? "active" : ""}" data-view="access"><ha-icon icon="mdi:shield-key-outline"></ha-icon> Toegang</button><button class="${this.view === "settings" ? "active" : ""}" data-view="settings"><ha-icon icon="mdi:cog-outline"></ha-icon> Instellingen</button>`,
         productFooter: "Apps en add-ons blijven lokaal beschikbaar, ook zonder internet.",
         headerAside: `Store ${this.escape(this.state.store_version || "—")} · Lokaal beheerd`,
-        content: `${this._toast ? `<div class="toast" role="status"><ha-icon icon="mdi:check-circle-outline"></ha-icon>${this.escape(this._toast)}</div>` : ""}${this._confirmation ? `<div class="confirm-backdrop" data-confirm-backdrop><section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><h2 id="confirm-title">${this.escape(this._confirmation.title)}</h2><p>${this.escape(this._confirmation.message)}</p>${this._confirmation.optionalDependencies?.length ? `<div class="confirm-options"><strong>Optionele uitbreidingen</strong>${this._confirmation.optionalDependencies.map((item) => `<label><input type="checkbox" data-optional-repository="${this.escape(item.repository)}"><span><b>${this.escape(item.provider_name)}</b><small>${this.escape(item.reason || item.capability)}</small></span></label>`).join("")}</div>` : ""}<div class="confirm-actions"><button class="secondary" data-action="confirm-cancel">Annuleren</button><button class="primary ${this._confirmation.danger ? "danger" : ""}" data-confirm-accept data-action="confirm-accept">${this.escape(this._confirmation.confirmLabel || "Doorgaan")}</button></div></section></div>` : ""}${restart ? `<div class="banner"><span><strong>Herstart nodig.</strong> ${this.escape(this._restartReason || "Home Assistant moet de gewijzigde adapter laden.")}</span><button data-action="restart">Herstarten</button></div>` : ""}${this.state.loading ? `<div class="loading"><ha-circular-progress active></ha-circular-progress></div>` : this.view === "apps" ? this.renderApps() : this.view === "addons" ? this.renderAddons() : this.view === "access" ? this.renderAccess() : this.renderSettings()}`,
+        content: `${this._toast ? `<div class="toast" role="status"><ha-icon icon="mdi:check-circle-outline"></ha-icon>${this.escape(this._toast)}</div>` : ""}${this._error ? `<div class="banner error"><span><strong>Actie niet voltooid.</strong> ${this.escape(this._error)}</span><button data-action="refresh"><ha-icon icon="mdi:refresh"></ha-icon> Opnieuw</button></div>` : ""}${this._refreshing ? `<div class="notice offline-notice"><strong>Catalogus controleren</strong><p>Lokale apps blijven beschikbaar terwijl updates op de achtergrond worden opgehaald.</p></div>` : ""}${this._confirmation ? `<div class="confirm-backdrop" data-confirm-backdrop><section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><h2 id="confirm-title">${this.escape(this._confirmation.title)}</h2><p>${this.escape(this._confirmation.message)}</p>${this._confirmation.optionalDependencies?.length ? `<div class="confirm-options"><strong>Optionele uitbreidingen</strong>${this._confirmation.optionalDependencies.map((item) => `<label><input type="checkbox" data-optional-repository="${this.escape(item.repository)}"><span><b>${this.escape(item.provider_name)}</b><small>${this.escape(item.reason || item.capability)}</small></span></label>`).join("")}</div>` : ""}<div class="confirm-actions"><button class="secondary" data-action="confirm-cancel">Annuleren</button><button class="primary ${this._confirmation.danger ? "danger" : ""}" data-confirm-accept data-action="confirm-accept">${this.escape(this._confirmation.confirmLabel || "Doorgaan")}</button></div></section></div>` : ""}${restart ? `<div class="banner"><span><strong>Herstart nodig.</strong> ${this.escape(this._restartReason || "Home Assistant moet de gewijzigde adapter laden.")}</span><button data-action="restart">Herstarten</button></div>` : ""}${this.state.loading ? `<div class="loading"><ha-circular-progress active></ha-circular-progress></div>` : this.view === "apps" ? this.renderApps() : this.view === "addons" ? this.renderAddons() : this.view === "access" ? this.renderAccess() : this.renderSettings()}`,
       })}
     `;
     bindJoulinaProductShell(this);
@@ -865,7 +872,17 @@ class JoulinaAppStore extends HTMLElement {
     if (name === "open-key-page") { window.open(this.state.auth?.create_url, "_blank", "noopener,noreferrer"); return; }
     if (name === "request-access") { window.open(this.state.auth?.request_url, "_blank", "noopener,noreferrer"); return; }
     if (name === "reveal") { const input = this.querySelector('input[name="token"]'); if (input) input.type = input.type === "password" ? "text" : "password"; return; }
-    if (name === "refresh") { await this.load({ quiet: true, refresh: true }); return; }
+    if (name === "refresh") {
+      this._error = "";
+      await this.load({ quiet: true, refresh: true });
+      if (!this._error && !this.state.catalog?.offline) {
+        this._toast = "Catalogus bijgewerkt";
+        this.render();
+        clearTimeout(this._toastTimer);
+        this._toastTimer = setTimeout(() => { this._toast = ""; this.render(); }, 2500);
+      }
+      return;
+    }
     if (name === "toggle-repository") { this._repositoryForm = !this._repositoryForm; this.render(); return; }
     if (name === "clear-key") {
       this.confirmAction({
@@ -969,9 +986,11 @@ class JoulinaAppStore extends HTMLElement {
         ? `Vereist en wordt automatisch meegenomen: ${required.map((item) => item.name).join(", ")}.`
         : "Geen extra vereisten.";
       this._confirmation = {
-        title: `${app.name} installeren?`,
-        message: requiredText,
-        confirmLabel: "Installeren",
+        title: app.installed ? `${app.name} bijwerken?` : `${app.name} installeren?`,
+        message: app.installed
+          ? `Versie ${app.installed_version || "onbekend"} wordt bijgewerkt naar ${app.latest_version || "de nieuwste versie"}. ${requiredText}`
+          : requiredText,
+        confirmLabel: app.installed ? "Bijwerken" : "Installeren",
         optionalDependencies: optional.filter((item) => !item.installed),
         selectedOptional: new Set(),
         onConfirm: async (confirmation) => {
@@ -1031,7 +1050,7 @@ class JoulinaAppStore extends HTMLElement {
         this.state.restart_required = result.restart_required;
         if (result.restart_required) this._restartReason = "De geïnstalleerde legacy-adapter moet opnieuw worden geladen.";
         else this._restartReason = "";
-        this._toast = "Installatie afgerond";
+        this._toast = app?.installed ? `Bijgewerkt naar ${result.version}` : `Installatie ${result.version} afgerond`;
         this._error = "";
         clearTimeout(this._toastTimer);
         this._toastTimer = setTimeout(() => {
@@ -1044,7 +1063,9 @@ class JoulinaAppStore extends HTMLElement {
         if (this._progressPoller) window.clearInterval(this._progressPoller);
         this._progressPoller = null;
         this.state.busy = false;
-        await this.load({ quiet: true });
+        const actionError = this._error;
+        await this.load({ quiet: true, refresh: !actionError });
+        if (actionError) this._error = actionError;
         this._activeProgress = {};
         if (this.state.install_progress?.[repository]?.phase === "complete") {
           delete this.state.install_progress[repository];

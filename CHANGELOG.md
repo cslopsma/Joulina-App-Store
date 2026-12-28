@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.55
+
+- Show persistent install/update errors in the Store and display refresh progress without hiding local apps.
+- Confirm updates with installed and target versions, report the completed version, and bound catalog network waits to 10 seconds.
+
 ## 1.7.54
 
 - Rebuild the Store on the shared Joulina product shell with identical branding and smooth navigation.

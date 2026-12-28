@@ -48,6 +48,33 @@ verify_archive = STORE_MODULE.verify_archive
 REPOSITORY = "owner/private-repo"
 
 
+def test_store_exposes_action_errors_and_refresh_state() -> None:
+    """Update and refresh actions cannot silently fail in the shared shell."""
+    app_js = (
+        Path(__file__).parents[1]
+        / "custom_components"
+        / "joulina_app_store"
+        / "www"
+        / "app.js"
+    ).read_text(encoding="utf-8")
+
+    assert "Actie niet voltooid." in app_js
+    assert 'this._refreshing = true' in app_js
+    assert "Catalogus controleren" in app_js
+    assert "Bijgewerkt naar" in app_js
+
+
+def test_catalog_request_has_bounded_timeout() -> None:
+    catalog_source = (
+        Path(__file__).parents[1]
+        / "custom_components"
+        / "joulina_app_store"
+        / "catalog.py"
+    ).read_text(encoding="utf-8")
+
+    assert "ClientTimeout(total=10)" in catalog_source
+
+
 def test_local_inventory_does_not_require_catalog_or_key(tmp_path) -> None:
     """Installed apps remain visible without catalog metadata or internet."""
     core = tmp_path / "custom_components" / "joulina_app_store"
