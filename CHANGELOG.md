@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.53
+
+- Add a shared Joulina product-shell template with consistent branding, navigation, responsive layout, and return-to-Core behavior.
+
 ## 1.7.52
 
 - Support direct app, add-on, access, and settings views through product-owned navigation links.
