@@ -366,12 +366,13 @@ def resolve_dependencies(
             resolution.providers[requirement.capability] = provider
             requested = set(requirement.permissions or provider.permissions)
             blocked_details = []
-            for permission in sorted(requested):
-                grant = ":".join(
-                    (app_id, provider.app_id, requirement.capability, permission)
-                )
-                if grant not in grants and permission not in grants:
-                    blocked_details.append({"permission": permission, "grant": grant})
+            if not requirement.optional:
+                for permission in sorted(requested):
+                    grant = ":".join(
+                        (app_id, provider.app_id, requirement.capability, permission)
+                    )
+                    if grant not in grants and permission not in grants:
+                        blocked_details.append({"permission": permission, "grant": grant})
             if blocked_details:
                 resolution.blocked_permissions.append(
                     {

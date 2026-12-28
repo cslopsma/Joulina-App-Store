@@ -184,6 +184,39 @@ def test_resolver_allows_missing_optional_capability() -> None:
     assert result.missing_optional[0].capability == "weather"
 
 
+def test_resolver_does_not_block_optional_capability_permissions() -> None:
+    provider = parse_app_contract(
+        "provider",
+        {
+            "provides": [
+                {
+                    "capability": "browser_bridge",
+                    "permissions": ["browser.session.request"],
+                }
+            ]
+        },
+    )
+    consumer = parse_app_contract(
+        "consumer",
+        {
+            "requires": [
+                {
+                    "capability": "browser_bridge",
+                    "optional": True,
+                    "permissions": ["browser.session.request"],
+                }
+            ]
+        },
+    )
+
+    result = resolve_dependencies(
+        "consumer", {"consumer": consumer, "provider": provider}
+    )
+
+    assert result.blocked_permissions == []
+    assert result.order == ["provider", "consumer"]
+
+
 @pytest.mark.parametrize("version", ["1.0.0", "1.4.8"])
 def test_resolver_supports_compatible_major_range(version) -> None:
     provider = parse_app_contract(

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.30
+
+- Do not block app installation or updates on ungranted permissions for optional capabilities such as the Chromium Bridge.
+
 ## 1.7.29
 
 - Distinguish valid catalog access from missing repository permissions for individual apps.
