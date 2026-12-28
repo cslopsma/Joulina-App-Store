@@ -192,7 +192,7 @@ class JoulinaAppStore extends HTMLElement {
               <div class="metadata"><span>Geïnstalleerd <strong>${this.escape(app.installed ? app.installed_version : "—")}</strong></span><span>Nieuwste <strong>${this.escape(app.latest_version || "—")}</strong></span>${app.release_url ? `<a href="${this.escape(app.release_url)}" target="_blank" rel="noreferrer">Release <ha-icon icon="mdi:open-in-new"></ha-icon></a>` : ""}</div>
               ${app.contract?.provides?.length ? `<div class="contract-note"><ha-icon icon="mdi:api"></ha-icon><span>Biedt ${app.contract.provides.map((item) => `${this.escape(item.capability)} ${this.escape(item.version)}`).join(", ")}</span></div>` : ""}
               ${app.contract?.requires?.length ? `<div class="contract-note"><ha-icon icon="mdi:connection"></ha-icon><span>Kan gebruiken: ${app.contract.requires.map((item) => `${this.escape(item.capability)} ${this.escape(item.version)}${item.optional ? " (optioneel)" : ""}`).join(", ")}</span></div>` : ""}
-              ${app.modules?.length ? `<div class="module-stack">${app.modules.map((module) => `<span class="module-state ${module.state === "running" ? "running" : module.state === "pending" || module.state === "restart_required" ? "pending" : "failed"}"><ha-icon icon="${module.state === "running" ? "mdi:cube-outline" : module.state === "pending" || module.state === "restart_required" ? "mdi:clock-outline" : "mdi:alert-circle-outline"}"></ha-icon>${this.escape(module.id)} v${this.escape(module.version || "?")} · ${module.state === "running" ? "Core actief" : module.state === "pending" ? "Core start" : module.state === "restart_required" ? "Herstart vereist" : this.escape(module.error || "module fout")}</span>`).join("")}</div>` : ""}
+              ${app.modules?.length ? `<div class="module-stack">${app.modules.map((module) => `<span class="module-state ${module.state === "running" ? "running" : module.state === "pending" || module.state === "restart_required" ? "pending" : "failed"}"><ha-icon icon="${module.state === "running" ? "mdi:cube-outline" : module.state === "pending" || module.state === "restart_required" ? "mdi:clock-outline" : "mdi:alert-circle-outline"}"></ha-icon>${this.escape(module.id)} v${this.escape(module.version || "?")} · ${module.state === "running" ? "Core actief" : module.state === "pending" ? "Wacht op Core" : module.state === "restart_required" ? "Herstart vereist" : this.escape(module.error || "module fout")}</span>`).join("")}</div>` : ""}
               ${app.contract_health?.missing_services?.length ? `<div class="contract-note error"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>Ontbrekende services: ${this.escape(app.contract_health.missing_services.join(", "))}</span></div>` : ""}
             </div></details>
           </div>
@@ -548,7 +548,7 @@ class JoulinaAppStore extends HTMLElement {
           <header class="topbar"><strong>Joulina Apps</strong><span>Store ${this.escape(this.state.store_version || "—")} · Privé apps, lokaal beheerd</span></header>
           <div class="content">
             ${this._confirmation ? `<div class="confirm-backdrop" data-confirm-backdrop><section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><h2 id="confirm-title">${this.escape(this._confirmation.title)}</h2><p>${this.escape(this._confirmation.message)}</p>${this._confirmation.optionalDependencies?.length ? `<div class="confirm-options"><strong>Optionele uitbreidingen</strong>${this._confirmation.optionalDependencies.map((item) => `<label><input type="checkbox" data-optional-repository="${this.escape(item.repository)}"><span><b>${this.escape(item.provider_name)}</b><small>${this.escape(item.reason || item.capability)}</small></span></label>`).join("")}</div>` : ""}<div class="confirm-actions"><button class="secondary" data-action="confirm-cancel">Annuleren</button><button class="primary ${this._confirmation.danger ? "danger" : ""}" data-confirm-accept data-action="confirm-accept">${this.escape(this._confirmation.confirmLabel || "Doorgaan")}</button></div></section></div>` : ""}
-            ${restart ? `<div class="banner"><span><strong>Installatie gereed.</strong> Herstart Home Assistant om de nieuwe versie te laden.</span><button data-action="restart">Herstarten</button></div>` : ""}
+            ${restart ? `<div class="banner"><span><strong>Herstart nodig.</strong> ${this.escape(this._restartReason || "Home Assistant moet de gewijzigde adapter laden.")}</span><button data-action="restart">Herstarten</button></div>` : ""}
             ${((error && this.view === "apps") || this._error) ? `<div class="banner error"><span>${this.escape(this._error || error)}</span></div>` : ""}
             ${this.state.loading ? `<div class="loading"><ha-circular-progress active></ha-circular-progress></div>` : this.view === "apps" ? this.renderApps() : this.view === "addons" ? this.renderAddons() : this.view === "access" ? this.renderAccess() : this.renderSettings()}
           </div>
@@ -831,7 +831,11 @@ class JoulinaAppStore extends HTMLElement {
           try {
             const result = await this.call("uninstall_app", { domain });
             this.state.restart_required = result.restart_required;
+            this._restartReason = result.restart_required
+              ? `${appName} is verwijderd van schijf, maar de legacy Home Assistant-adapter blijft geladen tot een herstart.`
+              : "";
             this._error = "";
+            await this.refreshRuntimeStatus();
           } catch (error) {
             this._error = error?.message || String(error);
           } finally {
@@ -854,6 +858,9 @@ class JoulinaAppStore extends HTMLElement {
           try {
             const result = await this.call("rollback_app", { domain });
             this.state.restart_required = result.restart_required;
+            this._restartReason = result.restart_required
+              ? "De herstelde legacy-adapter moet opnieuw door Home Assistant worden geladen."
+              : "";
             this._error = "";
           } catch (error) {
             this._error = error?.message || String(error);
@@ -899,6 +906,16 @@ class JoulinaAppStore extends HTMLElement {
     }
   }
 
+  async refreshRuntimeStatus() {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      await this.load({ quiet: true, refresh: true });
+      const running = (this.state.core_modules || []).some((module) => module.state === "running");
+      const failed = (this.state.core_modules || []).some((module) => module.state === "error");
+      if (running || failed) return;
+    }
+  }
+
   async installSelectedApp(repository, selectedOptionalRepositories) {
       for (const optionalRepository of selectedOptionalRepositories) {
         const optionalResult = await this.call("install_app", { repository: optionalRepository });
@@ -934,6 +951,7 @@ class JoulinaAppStore extends HTMLElement {
         if (app) await this.ensureAppDependencies(app);
         const result = await this.call("install_app", { repository });
         this.state.restart_required = result.restart_required;
+        if (result.restart_required) this._restartReason = "De geïnstalleerde legacy-adapter moet opnieuw worden geladen.";
         this._activeProgress[repository] = {
           phase: "complete",
           label: result.activation_pending ? "Installatie gereed; herstart vereist" : "Installatie gereed",

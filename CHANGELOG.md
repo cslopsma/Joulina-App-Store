@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.42
+
+- Show action-specific restart messages after install, uninstall, or rollback instead of reusing an installation banner.
+- Refresh runtime module status after lifecycle actions and label unreported supervisors as waiting for Core.
+
 ## 1.7.41
 
 - Ask for optional add-ons inside the install confirmation, while required capability providers install automatically in dependency order.
