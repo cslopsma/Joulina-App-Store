@@ -128,17 +128,19 @@ class JoulinaAppStore extends HTMLElement {
   }
 
   status(app) {
-    if (app.repository_access === "denied") return { label: "Geen repository-toegang", className: "ready" };
-    if (app.repository_access === "unavailable") return { label: "Repository niet bereikbaar", className: "ready" };
-    if (app.repository_access === "missing") return { label: "Toegangssleutel vereist", className: "ready" };
     if (app.runtime === "browser_extension" && !app.installed) {
       return { label: "Installeren in browser", className: "ready" };
     }
-    if (!app.installed) return { label: "Niet geïnstalleerd", className: "muted" };
+    if (!app.installed) {
+      if (app.repository_access === "denied") return { label: "Geen repository-toegang", className: "ready" };
+      if (app.repository_access === "unavailable") return { label: "Repository niet bereikbaar", className: "ready" };
+      if (app.repository_access === "missing") return { label: "Toegangssleutel vereist", className: "ready" };
+      return { label: "Niet geïnstalleerd", className: "muted" };
+    }
     if (this.state.restart_required || app.runtime_loaded === false) return { label: "Herstart vereist", className: "ready" };
     if (app.contract_health?.healthy === false) return { label: "Contract niet geladen", className: "ready" };
     if (app.update_available) return { label: "Update beschikbaar", className: "ready" };
-    return { label: "Gezond en actueel", className: "current" };
+    return { label: "Geïnstalleerd en beschikbaar", className: "current" };
   }
 
   appRow(app) {
@@ -177,7 +179,7 @@ class JoulinaAppStore extends HTMLElement {
             ${app.contract?.requires?.length ? `<div class="contract-note"><ha-icon icon="mdi:connection"></ha-icon><span>Gebruikt ${app.contract.requires.map((item) => `${this.escape(item.capability)} ${this.escape(item.version)}`).join(", ")}</span></div>` : ""}
             ${app.dependency_order?.length > 1 ? `<div class="contract-note"><ha-icon icon="mdi:sort-ascending"></ha-icon><span>Installatievolgorde: ${app.dependency_order.map((item) => this.escape(item)).join(" → ")}</span></div>` : ""}
             ${app.modules?.length ? `<div class="module-stack">${app.modules.map((module) => `<span class="module-state ${module.state === "running" ? "running" : module.state === "pending" || module.state === "restart_required" ? "pending" : "failed"}"><ha-icon icon="${module.state === "running" ? "mdi:cube-outline" : module.state === "pending" || module.state === "restart_required" ? "mdi:clock-outline" : "mdi:alert-circle-outline"}"></ha-icon>${this.escape(module.id)} v${this.escape(module.version || "?")} · ${module.state === "running" ? "Core actief" : module.state === "pending" ? "Core start" : module.state === "restart_required" ? "Herstart vereist" : this.escape(module.error || "module fout")}</span>`).join("")}</div>` : ""}
-            ${app.access_message ? `<div class="contract-note error"><ha-icon icon="mdi:lock-outline"></ha-icon><span>${this.escape(app.access_message)}</span></div>` : ""}
+            ${!app.installed && app.access_message ? `<div class="contract-note error"><ha-icon icon="mdi:lock-outline"></ha-icon><span>${this.escape(app.access_message)}</span></div>` : ""}
             ${app.dependency_error ? `<div class="contract-note error"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span>${this.escape(app.dependency_error)}</span></div>` : ""}
             ${this.renderProgress(app)}
             <div class="metadata">

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.28
+
+- Keep installed apps openable without repository access and apply access errors only to installation or update actions.
+
 ## 1.7.27
 
 - Allow Home Assistant to import Joulina panel JavaScript without requiring an HTTP authentication header that module loading does not provide.
