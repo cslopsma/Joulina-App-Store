@@ -315,6 +315,7 @@ class JoulinaAppStore extends HTMLElement {
         </div>
         <div class="form-actions">${auth.token_configured ? `<button type="button" class="text-button danger" data-action="clear-key">Sleutel verwijderen</button>` : ""}<button class="primary" type="submit" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:check"></ha-icon> Sleutel opslaan</button></div>
       </form>
+      ${this.renderCapabilityAccess()}
       <section class="repository-section">
         <div class="section-title"><div><h2>Custom private repositories</h2><p>Voeg extra Joulina-apps uit eigen private GitHub-repositories toe.</p></div><button class="secondary" data-action="toggle-repository" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:plus"></ha-icon> Repository toevoegen</button></div>
         ${this._repositoryForm ? this.renderRepositoryForm() : ""}
@@ -343,7 +344,6 @@ class JoulinaAppStore extends HTMLElement {
         <div><span class="eyebrow">Systeem</span><h1>Instellingen</h1></div>
       </section>
       ${this.renderCoreSettings()}
-      ${this.renderCapabilityAccess()}
     `;
   }
 
