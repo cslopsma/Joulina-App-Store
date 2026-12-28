@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.37
+
+- Treat `joulina_addon` packages as fully Core-owned so install, update, rollback, and uninstall require no Home Assistant restart.
+- Register and remove add-on panels live from package metadata, and expose generic runtime assets and pairing without product Python in HA.
+
 ## 1.7.36
 
 - Add `joulina_core` packages that install outside Home Assistant `custom_components`, including first install, update, rollback, and uninstall without a HA restart.

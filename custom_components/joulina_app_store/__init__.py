@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 import shutil
@@ -12,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import voluptuous as vol
 from aiohttp import ClientError, ClientTimeout, web
 from awesomeversion import AwesomeVersion
+from homeassistant.components import frontend
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.components.panel_custom import async_register_panel
 from homeassistant.const import Platform
@@ -80,6 +82,72 @@ def _read_bundled_core_ui_asset(path: str) -> tuple[bytes, str] | None:
     return target.read_bytes(), content_type
 
 
+async def _call_runtime_module_request(
+    hass: HomeAssistant,
+    owner: str,
+    module_id: str,
+    operation: str,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Forward one generic request to a Core-owned runtime module."""
+    if any(
+        re.fullmatch(r"[a-z][a-z0-9_]+", value) is None
+        for value in (owner, module_id, operation)
+    ):
+        raise HomeAssistantError("Invalid runtime module identity")
+    token_path = Path(hass.config.path(".joulina_core", "gateway-token"))
+    try:
+        gateway_token = await hass.async_add_executor_job(token_path.read_text, "utf-8")
+    except OSError as err:
+        raise HomeAssistantError("Runtime module gateway is not ready") from err
+    session = async_get_clientsession(hass)
+    async with session.post(
+        f"{MODULE_RUNTIME_BASE}/v1/modules/{owner}/{module_id}/{operation}",
+        json=payload,
+        headers={"X-Joulina-Gateway-Token": gateway_token.strip()},
+    ) as response:
+        result = await response.json(content_type=None)
+        if response.status != 200 or not isinstance(result, dict):
+            message = str(result.get("error") or "Runtime module request failed")
+            raise HomeAssistantError(message)
+        return result
+
+
+class JoulinaRuntimePairView(HomeAssistantView):
+    """Consume a one-time runtime-module pairing token from a paired plugin."""
+
+    url = "/api/joulina_app_store/runtime/{owner}/{module_id}/pair"
+    name = "api:joulina_app_store:runtime:pair"
+    requires_auth = False
+    cors_allowed = True
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+
+    async def post(
+        self, request: web.Request, owner: str, module_id: str
+    ) -> web.Response:
+        try:
+            payload = await request.json()
+            await _call_runtime_module_request(
+                self.hass,
+                owner,
+                module_id,
+                "consume_pairing",
+                {"token": str(payload.get("token") or "")},
+            )
+        except (ValueError, HomeAssistantError):
+            return web.json_response(
+                {"error": "expired_or_invalid_pairing"},
+                status=403,
+                headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"},
+            )
+        return web.json_response(
+            {"paired": True},
+            headers={"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"},
+        )
+
+
 class JoulinaCoreUiView(HomeAssistantView):
     """Serve Core UI locally and proxy installed app UI through the add-on."""
 
@@ -124,11 +192,57 @@ class JoulinaCoreUiView(HomeAssistantView):
             )
 
 
+def _installed_runtime_manifests_sync(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Read installed pure Core-runtime package manifests."""
+    root = Path(hass.config.path(".joulina_core", "apps"))
+    manifests = []
+    for path in sorted(root.glob("joulina_*/manifest.json")):
+        try:
+            manifest = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        contract = manifest.get("joulina") or {}
+        if isinstance(contract, dict) and contract.get("runtime") in {
+            "joulina_core",
+            "joulina_addon",
+        }:
+            manifests.append(manifest)
+    return manifests
+
+
+async def _register_runtime_panel(
+    hass: HomeAssistant, manifest: dict[str, Any]
+) -> None:
+    """Register one app-owned panel without loading product Python into HA."""
+    contract = manifest.get("joulina") or {}
+    panel = contract.get("panel") if isinstance(contract, dict) else None
+    if not isinstance(panel, dict):
+        return
+    path = str(panel.get("path") or "").strip("/")
+    component = str(panel.get("component") or "")
+    asset = str(panel.get("asset") or "")
+    domain = str(manifest.get("domain") or "")
+    if not all((path, component, asset, domain)):
+        return
+    if frontend.async_panel_exists(hass, path):
+        frontend.async_remove_panel(hass, path)
+    await async_register_panel(
+        hass,
+        frontend_url_path=path,
+        webcomponent_name=component,
+        sidebar_title=str(panel.get("title") or manifest.get("name") or domain),
+        sidebar_icon=str(panel.get("icon") or "mdi:puzzle-outline"),
+        module_url=f"/joulina_app_store/core-ui/apps/{domain}/{asset}?v={VERSION}",
+        require_admin=True,
+    )
+
+
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
-    """Register the App Store panel and static frontend."""
+    """Register the App Store panel, static frontend, and installed Core panels."""
     install_virtual_platforms(__package__, PLATFORMS)
     hass.data.pop(DATA_RESTART_REQUIRED, None)
     hass.http.register_view(JoulinaCoreUiView(hass))
+    hass.http.register_view(JoulinaRuntimePairView(hass))
     await async_register_panel(
         hass,
         frontend_url_path=PANEL_PATH,
@@ -140,6 +254,11 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         require_admin=True,
     )
     _register_services(hass)
+    manifests = await hass.async_add_executor_job(
+        _installed_runtime_manifests_sync, hass
+    )
+    for manifest in manifests:
+        await _register_runtime_panel(hass, manifest)
     await _auto_configure_installed_apps(hass)
     return True
 
@@ -277,6 +396,16 @@ def _installed_component_path_sync(hass: HomeAssistant, domain: str) -> Path:
     return next((path for path in candidates if path.is_dir()), candidates[-1])
 
 
+def _remove_legacy_component_sync(hass: HomeAssistant, domain: str) -> None:
+    """Remove files for a legacy HA adapter after Core-runtime migration."""
+    component = Path(hass.config.path("custom_components", domain))
+    if component.is_dir():
+        backup_root = Path(hass.config.path("backups", domain, "legacy-ha-adapter"))
+        shutil.rmtree(backup_root, ignore_errors=True)
+        shutil.copytree(component, backup_root)
+        shutil.rmtree(component)
+
+
 def _uninstall_component_sync(hass: HomeAssistant, domain: str) -> str | None:
     """Back up and remove one installed Joulina component for later restoration."""
     if re.fullmatch(r"joulina_[a-z0-9_]+", domain) is None or domain == DOMAIN:
@@ -351,7 +480,7 @@ def _rollback_sync(hass: HomeAssistant, domain: str) -> str:
 
     core_runtime = (
         isinstance(manifest.get("joulina"), dict)
-        and manifest["joulina"].get("runtime") == "joulina_core"
+        and manifest["joulina"].get("runtime") in {"joulina_core", "joulina_addon"}
     )
     component = (
         Path(hass.config.path(".joulina_core", "apps", domain))
@@ -475,6 +604,29 @@ def _register_services(hass: HomeAssistant) -> None:
         if result.get("phase") in ("complete", "error") and not result.get("running"):
             clear_install_progress(hass, repository)
         return {"progress": result}
+
+    async def _download_runtime_asset(call: ServiceCall) -> dict[str, Any]:
+        owner = str(call.data["owner"] or "")
+        asset_id = str(call.data["asset"] or "")
+        if re.fullmatch(r"[a-z][a-z0-9_]+", owner) is None:
+            raise HomeAssistantError("Invalid runtime asset owner")
+        manifest = await hass.async_add_executor_job(
+            _installed_manifest_sync, hass, owner
+        )
+        contract = manifest.get("joulina") if isinstance(manifest, dict) else None
+        assets = contract.get("assets") if isinstance(contract, dict) else None
+        relative = assets.get(asset_id) if isinstance(assets, dict) else None
+        if not isinstance(relative, str):
+            raise HomeAssistantError("Runtime asset is not declared")
+        root = Path(hass.config.path(".joulina_core", "apps", owner)).resolve()
+        target = (root / relative).resolve()
+        if root not in target.parents or not target.is_file():
+            raise HomeAssistantError("Runtime asset is unavailable")
+        payload = await hass.async_add_executor_job(target.read_bytes)
+        return {
+            "filename": target.name,
+            "data": base64.b64encode(payload).decode("ascii"),
+        }
 
     async def _sync_runtime_entities(call: ServiceCall) -> dict[str, Any]:
         owner = str(call.data["owner"] or "")
@@ -748,7 +900,9 @@ def _register_services(hass: HomeAssistant) -> None:
                 "installed_contract": installed_contract,
                 "installed_contract_compatible": installed_contract_compatible,
                 "runtime_loaded": bool(
-                    (connection.get("joulina") or {}).get("runtime") == "joulina_core"
+                    connection.get("runtime") in {"joulina_core", "joulina_addon"}
+                    or (connection.get("joulina") or {}).get("runtime")
+                    in {"joulina_core", "joulina_addon"}
                     or (domain and domain in hass.config.components)
                 ),
                 "contract_health": {
@@ -854,7 +1008,8 @@ def _register_services(hass: HomeAssistant) -> None:
         restart_required = not bool(
             isinstance(manifest, dict)
             and isinstance(manifest.get("joulina"), dict)
-            and manifest["joulina"].get("runtime") == "joulina_core"
+            and manifest["joulina"].get("runtime")
+            in {"joulina_core", "joulina_addon"}
         )
         if restart_required:
             hass.data[DATA_RESTART_REQUIRED] = True
@@ -910,10 +1065,20 @@ def _register_services(hass: HomeAssistant) -> None:
         installed_manifest = await hass.async_add_executor_job(
             _installed_manifest_sync, hass, domain
         )
+        panel = (
+            (installed_manifest.get("joulina") or {}).get("panel")
+            if isinstance(installed_manifest, dict)
+            else None
+        )
+        if isinstance(panel, dict) and panel.get("path") and frontend.async_panel_exists(
+            hass, str(panel["path"]).strip("/")
+        ):
+            frontend.async_remove_panel(hass, str(panel["path"]).strip("/"))
         core_runtime = bool(
             isinstance(installed_manifest, dict)
             and isinstance(installed_manifest.get("joulina"), dict)
-            and installed_manifest["joulina"].get("runtime") == "joulina_core"
+            and installed_manifest["joulina"].get("runtime")
+            in {"joulina_core", "joulina_addon"}
         )
         for config_entry in hass.config_entries.async_entries(domain):
             await hass.config_entries.async_remove(config_entry.entry_id)
@@ -1045,11 +1210,18 @@ def _register_services(hass: HomeAssistant) -> None:
         )
         auto_configured = False
         activation_pending = False
-        if (
-            result.contract
-            and result.contract.get("auto_config") is True
-            and not result.core_runtime
-        ):
+        if result.core_runtime:
+            for stale_entry in hass.config_entries.async_entries(result.domain):
+                await hass.config_entries.async_remove(stale_entry.entry_id)
+            await hass.async_add_executor_job(
+                _remove_legacy_component_sync, hass, result.domain
+            )
+            manifest = await hass.async_add_executor_job(
+                _installed_manifest_sync, hass, result.domain
+            )
+            if manifest:
+                await _register_runtime_panel(hass, manifest)
+        elif result.contract and result.contract.get("auto_config") is True:
             if result.domain in hass.config.components:
                 auto_configured = await _auto_configure_domain(hass, result.domain)
             else:
@@ -1067,32 +1239,13 @@ def _register_services(hass: HomeAssistant) -> None:
 
     async def _call_runtime_module(call: ServiceCall) -> dict[str, Any]:
         """Forward one generic operation to an app-owned runtime module."""
-        owner = str(call.data["owner"])
-        module_id = str(call.data["module"])
-        operation = str(call.data["operation"])
-        if any(
-            re.fullmatch(r"[a-z][a-z0-9_]+", value) is None
-            for value in (owner, module_id, operation)
-        ):
-            raise HomeAssistantError("Invalid runtime module identity")
-        token_path = Path(hass.config.path(".joulina_core", "gateway-token"))
-        try:
-            gateway_token = await hass.async_add_executor_job(
-                token_path.read_text, "utf-8"
-            )
-        except OSError as err:
-            raise HomeAssistantError("Runtime module gateway is not ready") from err
-        session = async_get_clientsession(hass)
-        async with session.post(
-            f"{MODULE_RUNTIME_BASE}/v1/modules/{owner}/{module_id}/{operation}",
-            json=call.data.get("payload") or {},
-            headers={"X-Joulina-Gateway-Token": gateway_token.strip()},
-        ) as response:
-            result = await response.json(content_type=None)
-            if response.status != 200 or not isinstance(result, dict):
-                message = str(result.get("error") or "Runtime module request failed")
-                raise HomeAssistantError(message)
-            return result
+        return await _call_runtime_module_request(
+            hass,
+            str(call.data["owner"]),
+            str(call.data["module"]),
+            str(call.data["operation"]),
+            dict(call.data.get("payload") or {}),
+        )
 
     async def _install_app(call: ServiceCall) -> dict[str, Any]:
         """Resolve, authorize, and install an app with its capability providers."""
@@ -1216,6 +1369,19 @@ def _register_services(hass: HomeAssistant) -> None:
             "get_install_progress",
             _get_install_progress,
             schema=vol.Schema({vol.Required(CONF_REPOSITORY): str}),
+            supports_response=SupportsResponse.ONLY,
+        )
+        async_register_admin_service(
+            hass,
+            DOMAIN,
+            "download_runtime_asset",
+            _download_runtime_asset,
+            schema=vol.Schema(
+                {
+                    vol.Required("owner"): str,
+                    vol.Required("asset"): str,
+                }
+            ),
             supports_response=SupportsResponse.ONLY,
         )
         async_register_admin_service(

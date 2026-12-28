@@ -26,7 +26,7 @@ MAX_RELEASE_BYTES = 20 * 1024 * 1024
 MAX_CHECKSUM_BYTES = 64 * 1024
 DOWNLOAD_CHUNK_BYTES = 64 * 1024
 DOMAIN_PREFIX = "joulina_"
-CORE_RUNTIME_KIND = "joulina_core"
+CORE_RUNTIME_KINDS = {"joulina_core", "joulina_addon"}
 HOT_UPDATE_ROOTS = ("joulina_modules", "www", "brand")
 HA_MANIFEST_METADATA_ONLY = {
     "documentation",
@@ -224,7 +224,7 @@ def verify_archive(payload: bytes, checksum: str, asset_name: str) -> zipfile.Zi
     except (KeyError, UnicodeDecodeError, ValueError) as err:
         raise UpdateError("Release manifest is invalid") from err
     contract = manifest.get("joulina") or {}
-    core_runtime = isinstance(contract, dict) and contract.get("runtime") == CORE_RUNTIME_KIND
+    core_runtime = isinstance(contract, dict) and contract.get("runtime") in CORE_RUNTIME_KINDS
     if "__init__.py" not in names and not core_runtime:
         raise UpdateError("Release ZIP does not contain the Joulina component root")
     return archive
@@ -479,7 +479,7 @@ class JoulinaAppStore:
 
             core_runtime = (
                 isinstance(manifest.get("joulina"), dict)
-                and manifest["joulina"].get("runtime") == CORE_RUNTIME_KIND
+                and manifest["joulina"].get("runtime") in CORE_RUNTIME_KINDS
             )
             component_dir = (
                 Path(self.hass.config.path(".joulina_core", "apps", domain))

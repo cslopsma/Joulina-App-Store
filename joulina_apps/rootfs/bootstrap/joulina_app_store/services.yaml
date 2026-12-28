@@ -107,6 +107,21 @@ call_runtime_module:
       selector:
         object:
 
+download_runtime_asset:
+  name: Download app runtime asset
+  description: Download an asset explicitly declared by an installed Core runtime package.
+  fields:
+    owner:
+      name: Owning app domain
+      required: true
+      selector:
+        text:
+    asset:
+      name: Declared asset ID
+      required: true
+      selector:
+        text:
+
 sync_runtime_entities:
   name: Sync app runtime entities
   description: Replace one app module's devices and entities without restarting Home Assistant.

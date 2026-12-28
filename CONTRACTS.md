@@ -46,7 +46,9 @@ An app may declare a `joulina` object in its `manifest.json`:
 
 Apps without a `joulina` contract remain valid standalone legacy apps but cannot participate in dependency resolution or capability discovery.
 
-For `runtime: "joulina_core"`, Core owns lifecycle and Home Assistant presentation. The package owns business logic, module requirements, UI assets, operations, capabilities, configuration schema, and entity/device snapshots. It must not add HA Python adapter files, HA platform files, or integration-specific service registration.
+For `runtime: "joulina_core"` and `runtime: "joulina_addon"`, Core owns lifecycle and Home Assistant presentation. The package owns business logic, module requirements, UI assets, operations, capabilities, configuration schema, and entity/device snapshots. It must not require HA Python adapter files, HA platform files, or integration-specific service registration.
+
+A Core-owned add-on may declare `joulina.panel` (`path`, `component`, `asset`, optional title/icon) and `joulina.assets`. Core registers/removes the panel live, serves the asset through its authenticated UI route, and exposes only explicitly declared downloads. Install, update, rollback, and uninstall do not restart Home Assistant or the Core add-on; the supervisor stops removed module processes during its normal reconciliation poll.
 
 ## Resolution rules
 

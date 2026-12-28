@@ -298,8 +298,9 @@ def test_verify_archive_rejects_checksum_mismatch() -> None:
         )
 
 
-def test_core_runtime_package_installs_without_ha_adapter(tmp_path) -> None:
-    """A pure Core app has no HA Python package or restart requirement."""
+@pytest.mark.parametrize("runtime", ["joulina_core", "joulina_addon"])
+def test_core_runtime_package_installs_without_ha_adapter(tmp_path, runtime: str) -> None:
+    """Pure Core apps and add-ons have no HA package or restart requirement."""
     payload = archive_bytes(
         {
             "manifest.json": json.dumps(
@@ -308,7 +309,7 @@ def test_core_runtime_package_installs_without_ha_adapter(tmp_path) -> None:
                     "name": "Example",
                     "version": "1.0.0",
                     "joulina": {
-                        "runtime": "joulina_core",
+                        "runtime": runtime,
                         "modules": [
                             {
                                 "id": "engine",
