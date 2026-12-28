@@ -7,6 +7,7 @@ import importlib
 import json
 import re
 import shutil
+import sys
 from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -414,6 +415,19 @@ def _remove_legacy_component_sync(hass: HomeAssistant, domain: str) -> None:
         shutil.rmtree(backup_root, ignore_errors=True)
         shutil.copytree(component, backup_root)
         shutil.rmtree(component)
+
+
+def _forget_loaded_integration_sync(hass: HomeAssistant, domain: str) -> None:
+    """Remove one live integration from Python and Home Assistant loader caches."""
+    package = f"custom_components.{domain}"
+    for cache, root in (
+        (sys.modules, package),
+        (hass.data.get("components", {}), domain),
+        (hass.data.get("missing_platforms", {}), domain),
+    ):
+        for name in [key for key in cache if key == root or key.startswith(root + ".")]:
+            del cache[name]
+    importlib.invalidate_caches()
 
 
 def _uninstall_component_sync(hass: HomeAssistant, domain: str) -> str | None:
@@ -1142,12 +1156,28 @@ def _register_services(hass: HomeAssistant) -> None:
             and installed_manifest["joulina"].get("runtime")
             in {"joulina_core", "joulina_addon"}
         )
-        for config_entry in hass.config_entries.async_entries(domain):
-            await hass.config_entries.async_remove(config_entry.entry_id)
+        restart_required = False
+        if not core_runtime:
+            for config_entry in hass.config_entries.async_entries(domain):
+                if not await hass.config_entries.async_unload(config_entry.entry_id):
+                    restart_required = True
+                    break
+            if not restart_required:
+                for config_entry in hass.config_entries.async_entries(domain):
+                    await hass.config_entries.async_remove(config_entry.entry_id)
+                from homeassistant.loader import async_clear_custom_components_cache
+
+                async_clear_custom_components_cache(hass)
+                await hass.async_add_executor_job(
+                    _forget_loaded_integration_sync, hass, domain
+                )
+                hass.config.components.discard(domain)
+        else:
+            for config_entry in hass.config_entries.async_entries(domain):
+                await hass.config_entries.async_remove(config_entry.entry_id)
         backup = await hass.async_add_executor_job(
             _uninstall_component_sync, hass, domain
         )
-        restart_required = not core_runtime
         if restart_required:
             hass.data[DATA_RESTART_REQUIRED] = True
         return {

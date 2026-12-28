@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.43
+
+- Live-unload legacy app config entries and clear Home Assistant loader caches before uninstalling files, avoiding a restart when unload succeeds.
+- Request restart only when an actually loaded legacy adapter refuses to unload.
+
 ## 1.7.42
 
 - Show action-specific restart messages after install, uninstall, or rollback instead of reusing an installation banner.
