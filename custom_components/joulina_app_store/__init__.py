@@ -366,8 +366,17 @@ def _installed_contract_sync(
 
 
 def _normalize_contract(contract: dict[str, Any] | None) -> dict[str, Any]:
-    """Normalize optional empty fields before comparing app and catalog contracts."""
-    normalized = json.loads(json.dumps(contract or {}))
+    """Normalize operational contract fields, ignoring package presentation metadata."""
+    source = contract or {}
+    normalized = json.loads(
+        json.dumps(
+            {
+                key: source[key]
+                for key in ("runtime", "provides", "requires", "modules")
+                if key in source
+            }
+        )
+    )
     for key in ("provides", "requires", "modules"):
         if normalized.get(key) == []:
             normalized.pop(key)
@@ -768,6 +777,20 @@ def _register_services(hass: HomeAssistant) -> None:
                     capability: provider.app_id
                     for capability, provider in resolution.providers.items()
                 }
+                app["required_dependencies"] = [
+                    {
+                        "app_id": dependency_id,
+                        "name": next(
+                            (
+                                item["name"]
+                                for item in apps
+                                if item["id"] == dependency_id
+                            ),
+                            dependency_id,
+                        ),
+                    }
+                    for dependency_id in resolution.order[:-1]
+                ]
                 app["blocked_permissions"] = resolution.blocked_permissions
                 app["optional_capabilities"] = [
                     item.capability for item in resolution.missing_optional
@@ -905,11 +928,19 @@ def _register_services(hass: HomeAssistant) -> None:
             for service in provider.get("services", [])
             if isinstance(service, str) and "." in service
         ]
-        missing_services = [
-            service
-            for service in declared_services
-            if not hass.services.has_service(*service.split(".", 1))
-        ]
+        core_runtime = (connection.get("joulina") or {}).get("runtime") in {
+            "joulina_core",
+            "joulina_addon",
+        } or connection.get("runtime") in {"joulina_core", "joulina_addon"}
+        missing_services = (
+            []
+            if core_runtime
+            else [
+                service
+                for service in declared_services
+                if not hass.services.has_service(*service.split(".", 1))
+            ]
+        )
         apps.append(
             {
                 "id": connection.get("id") or repository,
@@ -1171,16 +1202,48 @@ def _register_services(hass: HomeAssistant) -> None:
         if endpoint not in provider.services:
             raise HomeAssistantError("Requested service is not declared by the provider")
         domain, service = endpoint.split(".", 1)
-        if not hass.services.has_service(domain, service):
-            raise HomeAssistantError("Capability provider service is not currently available")
-        response = await hass.services.async_call(
-            domain,
-            service,
-            dict(call.data.get("service_data") or {}),
-            blocking=True,
-            context=call.context,
-            return_response=True,
-        )
+        if hass.services.has_service(domain, service):
+            response = await hass.services.async_call(
+                domain,
+                service,
+                dict(call.data.get("service_data") or {}),
+                blocking=True,
+                context=call.context,
+                return_response=True,
+            )
+        else:
+            provider_manifest = await hass.async_add_executor_job(
+                _installed_manifest_sync, hass, provider.app_id
+            )
+            provider_contract = (
+                provider_manifest.get("joulina")
+                if isinstance(provider_manifest, dict)
+                else None
+            )
+            runtime_kind = (
+                provider_contract.get("runtime")
+                if isinstance(provider_contract, dict)
+                else None
+            )
+            modules = (
+                provider_contract.get("modules")
+                if isinstance(provider_contract, dict)
+                else None
+            )
+            if runtime_kind not in {"joulina_core", "joulina_addon"} or not isinstance(
+                modules, list
+            ) or len(modules) != 1:
+                raise HomeAssistantError(
+                    "Capability provider service is not currently available"
+                )
+            module = modules[0]
+            response = await _call_runtime_module_request(
+                hass,
+                provider.app_id,
+                str(module.get("id") or ""),
+                service,
+                dict(call.data.get("service_data") or {}),
+            )
         return {
             "capability": capability,
             "api_version": provider.version,

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.41
+
+- Ask for optional add-ons inside the install confirmation, while required capability providers install automatically in dependency order.
+- Keep product cards minimal and move technical capability/module/version diagnostics into Details.
+- Do not report a catalog-versus-installed contract metadata difference as a runtime failure.
+
 ## 1.7.40
 
 - Never include optional capability providers in automatic install order; show Install / Not now choices with the reason they are useful.
