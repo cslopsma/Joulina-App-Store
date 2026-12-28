@@ -158,9 +158,20 @@ def parse_release(data: dict[str, Any], repository: str) -> ReleaseInfo:
     """Extract the required Joulina assets from a GitHub release response."""
     assets = {asset.get("name"): asset.get("url") for asset in data.get("assets", [])}
     zip_assets = [name for name in assets if name and str(name).lower().endswith(".zip")]
-    if len(zip_assets) != 1 or UPDATE_CHECKSUM not in assets:
-        raise UpdateError(f"Release must contain one ZIP and {UPDATE_CHECKSUM}")
-    asset_name = zip_assets[0]
+    stable_asset_name = f"{repository.rsplit('/', 1)[-1].lower()}.zip"
+    canonical_assets = [
+        name for name in zip_assets if str(name).lower() == stable_asset_name
+    ]
+    if len(zip_assets) == 1:
+        asset_name = zip_assets[0]
+    elif len(canonical_assets) == 1:
+        asset_name = canonical_assets[0]
+    else:
+        raise UpdateError(
+            f"Release must contain {stable_asset_name} or exactly one ZIP"
+        )
+    if UPDATE_CHECKSUM not in assets:
+        raise UpdateError(f"Release must contain {UPDATE_CHECKSUM}")
     zip_url = assets[asset_name]
     checksum_url = assets[UPDATE_CHECKSUM]
     if not zip_url or not checksum_url:

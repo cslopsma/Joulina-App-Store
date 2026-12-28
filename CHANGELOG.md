@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.51
+
+- Select the stable repository ZIP when a GitHub release also contains a versioned duplicate.
+- Distinguish real repository permission failures from temporary release metadata errors in app and add-on cards.
+
 ## 1.7.50
 
 - Load the saved GitHub access key and local Store state immediately, then verify the private catalog asynchronously in the background.

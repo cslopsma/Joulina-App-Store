@@ -168,17 +168,21 @@ class JoulinaAppStore extends HTMLElement {
     const status = this.status(app);
     const accessBlocked = Boolean(app.blocked_permissions?.length);
     const incompatible = Boolean(app.dependency_error);
-    const installAction = accessBlocked || !app.token_configured || !app.connected ? "access" : "install";
+    const permissionMissing = !app.token_configured || ["denied", "missing"].includes(app.repository_access);
+    const repositoryUnavailable = app.repository_access === "unavailable";
+    const installAction = accessBlocked || permissionMissing ? "access" : repositoryUnavailable ? "refresh" : "install";
     const accessLabel = app.token_configured ? "Repo-rechten aanvullen" : "Sleutel toevoegen";
     const installLabel = incompatible
       ? "Niet compatibel"
       : accessBlocked
         ? "Toestemming regelen"
-        : app.repository_access && app.repository_access !== "available"
+        : permissionMissing
           ? accessLabel
-          : app.installed
-            ? "Bijwerken"
-            : "Installeren";
+          : repositoryUnavailable
+            ? "Vernieuwen"
+            : app.installed
+              ? "Bijwerken"
+              : "Installeren";
     const launchButton = app.installed && app.runtime_loaded !== false
       ? `<button class="primary open" data-action="open" data-path="${this.escape(app.launch_path || "/joulina")}" ${this.state.busy ? "disabled" : ""}><ha-icon icon="mdi:open-in-app"></ha-icon> Openen</button>`
       : "";

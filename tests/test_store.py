@@ -280,6 +280,31 @@ def test_parse_release_accepts_only_matching_github_assets() -> None:
         parse_release(hostile, REPOSITORY)
 
 
+def test_parse_release_prefers_stable_repository_zip() -> None:
+    """A versioned duplicate ZIP does not invalidate the stable release asset."""
+    data = release(
+        [
+            {
+                "name": "private-repo.zip",
+                "url": "https://api.github.com/repos/owner/private-repo/releases/assets/1",
+            },
+            {
+                "name": "Private-Repo-v0.3.16.zip",
+                "url": "https://api.github.com/repos/owner/private-repo/releases/assets/2",
+            },
+            {
+                "name": "SHA256SUMS",
+                "url": "https://api.github.com/repos/owner/private-repo/releases/assets/3",
+            },
+        ]
+    )
+
+    parsed = parse_release(data, REPOSITORY)
+
+    assert parsed.asset_name == "private-repo.zip"
+    assert parsed.zip_url.endswith("/assets/1")
+
+
 def test_expected_checksum_accepts_normal_sha256sum_format() -> None:
     """The checksum parser supports standard SHA-256 output."""
     digest = "a" * 64
