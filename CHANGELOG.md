@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.14
+
+- Never delete the remembered Chromium auth profile automatically after restarts, updates, failures, idle stops, or successful completion.
+
 ## 1.7.13
 
 - Reload browser module processes automatically when installed app code changes, while preserving the Chromium profile after technical failures.

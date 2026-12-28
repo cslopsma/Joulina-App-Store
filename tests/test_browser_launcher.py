@@ -63,7 +63,7 @@ def test_module_signature_changes_with_entrypoint(tmp_path, monkeypatch) -> None
     assert before != after
 
 
-def test_completed_auth_removes_chromium_profile(tmp_path, monkeypatch) -> None:
+def test_completed_auth_preserves_chromium_profile(tmp_path, monkeypatch) -> None:
     runtime = tmp_path / "joulina_tracking" / "google_auth"
     profile = runtime / "chrome-profile"
     profile.mkdir(parents=True)
@@ -77,6 +77,5 @@ def test_completed_auth_removes_chromium_profile(tmp_path, monkeypatch) -> None:
         "joulina_tracking", "google_auth"
     )
 
-    assert profile.is_dir()
-    assert not marker.exists()
-    assert not status_path.exists()
+    assert marker.is_file()
+    assert status_path.is_file()
