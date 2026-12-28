@@ -1,7 +1,8 @@
 class JoulinaAppStore extends HTMLElement {
   constructor() {
     super();
-    this.view = "apps";
+    const requestedView = new URLSearchParams(window.location.search).get("view");
+    this.view = ["apps", "addons", "access", "settings"].includes(requestedView) ? requestedView : "apps";
     this.state = { loading: true, busy: false, apps: [], repositories: [], auth: {}, capabilities: {}, capability_grants: [], core_modules: [] };
     this._showAdminActions = false;
     this._error = "";

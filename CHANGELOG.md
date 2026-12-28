@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.52
+
+- Support direct app, add-on, access, and settings views through product-owned navigation links.
+
 ## 1.7.51
 
 - Select the stable repository ZIP when a GitHub release also contains a versioned duplicate.
