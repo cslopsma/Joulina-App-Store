@@ -1171,7 +1171,8 @@ def _register_services(hass: HomeAssistant) -> None:
                 await hass.async_add_executor_job(
                     _forget_loaded_integration_sync, hass, domain
                 )
-                hass.config.components.discard(domain)
+                if domain in hass.config.components:
+                    hass.config.components.remove(domain)
         else:
             for config_entry in hass.config_entries.async_entries(domain):
                 await hass.config_entries.async_remove(config_entry.entry_id)

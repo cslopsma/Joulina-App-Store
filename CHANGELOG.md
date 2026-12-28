@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.44
+
+- Use Home Assistant's supported `ComponentSet.remove()` API after successful live uninstall cleanup.
+
 ## 1.7.43
 
 - Live-unload legacy app config entries and clear Home Assistant loader caches before uninstalling files, avoiding a restart when unload succeeds.
