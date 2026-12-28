@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.59
+
+- Add one-click export of all Joulina diagnostics into a single JSON bundle independent of active log filters.
+- Recursively redact access tokens, pairing IDs, cookies, authorization, passwords, and secrets before the bundle reaches the UI.
+
 ## 1.7.58
 
 - Add a dedicated Logs Store section above Settings for Core supervisor, installed runtime modules, and app-owned diagnostics.

@@ -463,7 +463,7 @@ class JoulinaAppStore extends HTMLElement {
       && (!this._logErrorsOnly || item.level === "error")
       && (!query || JSON.stringify(item).toLowerCase().includes(query))
     );
-    return `<section class="page-heading"><div><span class="eyebrow">Diagnostiek</span><h1>Joulina-logs</h1><p>Core, runtime-supervisor en app-eigen modulelogs. Secrets zijn uitgesloten.</p></div><div class="page-tools"><button class="icon-button" data-action="copy-logs" title="Zichtbare logs kopiëren"><ha-icon icon="mdi:content-copy"></ha-icon></button><button class="secondary" data-action="refresh-logs"><ha-icon icon="mdi:refresh"></ha-icon> Vernieuwen</button></div></section>
+    return `<section class="page-heading"><div><span class="eyebrow">Diagnostiek</span><h1>Joulina-logs</h1><p>Core, runtime-supervisor en app-eigen modulelogs. Exporteer alle beschikbare logs in één bestand voor ondersteuning.</p></div><div class="page-tools"><button class="primary" data-action="export-all-logs"><ha-icon icon="mdi:download-outline"></ha-icon> Alle logs exporteren</button><button class="icon-button" data-action="copy-logs" title="Gefilterde logs kopiëren"><ha-icon icon="mdi:content-copy"></ha-icon></button><button class="secondary" data-action="refresh-logs"><ha-icon icon="mdi:refresh"></ha-icon> Vernieuwen</button></div></section>
       <section class="log-toolbar"><label><span>Bron</span><select data-log-filter>${sources.map((source) => `<option value="${this.escape(source)}" ${this._logFilter === source ? "selected" : ""}>${source === "all" ? "Alle bronnen" : this.escape(source)}</option>`).join("")}</select></label><label class="log-search"><span>Zoeken</span><input data-log-query value="${this.escape(this._logQuery)}" placeholder="gebeurtenis, origin, fout…"></label><label class="log-errors"><input type="checkbox" data-log-errors ${this._logErrorsOnly ? "checked" : ""}><span>Alleen fouten</span></label></section>
       <section class="log-list" aria-live="polite">${visible.length ? visible.map((item) => `<article class="log-row ${item.level === "error" ? "error" : ""}"><div class="log-time">${new Date(Number(item.timestamp || 0) * (Number(item.timestamp || 0) < 100000000000 ? 1000 : 1)).toLocaleString("nl-NL")}</div><div class="log-level">${this.escape(item.level || "info")}</div><div class="log-copy"><strong>${this.escape(item.source || item.owner || "core")}</strong><span>${this.escape(item.event || "log")}</span>${item.message ? `<p>${this.escape(item.message)}</p>` : ""}${item.error ? `<p class="log-error">${this.escape(item.error)}</p>` : ""}<small>${item.correlation_id ? `id=${this.escape(item.correlation_id)}` : ""}${item.origin ? ` · ${this.escape(item.origin)}` : ""}${item.extension_version ? ` · plugin=v${this.escape(item.extension_version)}` : ""}</small></div></article>`).join("") : `<div class="empty-repositories">Geen logs voldoen aan deze filters.</div>`}</section>`;
   }
@@ -921,6 +921,61 @@ class JoulinaAppStore extends HTMLElement {
     if (name === "open-key-page") { window.open(this.state.auth?.create_url, "_blank", "noopener,noreferrer"); return; }
     if (name === "request-access") { window.open(this.state.auth?.request_url, "_blank", "noopener,noreferrer"); return; }
     if (name === "reveal") { const input = this.querySelector('input[name="token"]'); if (input) input.type = input.type === "password" ? "text" : "password"; return; }
+    if (name === "export-all-logs") {
+      this.state.busy = true;
+      this.render();
+      try {
+        await this.loadLogs(false);
+        const exportData = {
+          schema: "joulina-diagnostics/v1",
+          exported_at: new Date().toISOString(),
+          store_version: this.state.store_version || null,
+          catalog: {
+            version: this.state.catalog?.version || null,
+            offline: Boolean(this.state.catalog?.offline),
+          },
+          modules: (this.state.core_modules || []).map((module) => ({
+            key: module.key,
+            owner: module.owner,
+            id: module.id,
+            version: module.version,
+            state: module.state,
+            autostart: module.autostart,
+            idle_stop_seconds: module.idle_stop_seconds,
+            error: module.error,
+          })),
+          apps: (this.state.apps || []).map((app) => ({
+            id: app.id,
+            name: app.name,
+            category: app.category,
+            runtime: app.runtime,
+            installed: Boolean(app.installed),
+            installed_version: app.installed_version || null,
+            runtime_loaded: app.runtime_loaded ?? null,
+          })),
+          logs: this._logs,
+          filters_applied: false,
+        };
+        const blob = new Blob([JSON.stringify(exportData, null, 2) + "\n"], {type: "application/json"});
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `joulina-diagnostics-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.json`;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        this._toast = `Alle ${this._logs.length} logregels geëxporteerd`;
+      } catch (error) {
+        this._error = error?.message || "Logexport is mislukt.";
+      } finally {
+        this.state.busy = false;
+        this.render();
+      }
+      clearTimeout(this._toastTimer);
+      this._toastTimer = setTimeout(() => { this._toast = ""; this.render(); }, 3000);
+      return;
+    }
     if (name === "refresh-logs") {
       await this.loadLogs();
       this._toast = "Logs vernieuwd";
@@ -1069,7 +1124,7 @@ class JoulinaAppStore extends HTMLElement {
     }
   }
 
-  async loadLogs() {
+  async loadLogs(render = true) {
     try {
       const result = await this.call("get_logs", {limit: 300});
       this._logs = result.logs || [];
@@ -1077,7 +1132,7 @@ class JoulinaAppStore extends HTMLElement {
     } catch (error) {
       this._error = error?.message || "Logs laden is mislukt.";
     }
-    this.render();
+    if (render) this.render();
   }
 
   async refreshRuntimeStatus() {

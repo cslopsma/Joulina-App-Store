@@ -58,8 +58,27 @@ def test_store_exposes_safe_logs_view() -> None:
     assert 'renderLogs()' in app_js
     assert 'get_logs' in app_js
     assert 'copy-logs' in app_js
+    assert 'export-all-logs' in app_js
+    assert 'joulina-diagnostics/v1' in app_js
+    assert 'filters_applied: false' in app_js
     assert 'async def _get_logs' in init_py
     assert 'call_runtime_module_request' in init_py
+
+
+def test_log_export_redacts_secret_fields() -> None:
+    """Core log aggregation removes secret-bearing fields before UI export."""
+    source = (
+        Path(__file__).parents[1]
+        / "custom_components"
+        / "joulina_app_store"
+        / "__init__.py"
+    ).read_text(encoding="utf-8")
+
+    assert 'def _safe_log_record' in source
+    assert '"token"' in source
+    assert '"pairing_id"' in source
+    assert '"authorization"' in source
+    assert '"[redacted]"' in source
 
 
 def test_store_exposes_action_errors_and_refresh_state() -> None:

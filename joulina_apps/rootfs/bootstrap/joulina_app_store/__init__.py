@@ -539,8 +539,33 @@ def _uninstall_component_sync(hass: HomeAssistant, domain: str) -> str | None:
     return str(backup_dir)
 
 
+def _safe_log_record(value: Any) -> Any:
+    """Redact secret-bearing log fields recursively while retaining diagnostics."""
+    if isinstance(value, dict):
+        result = {}
+        for key, item in value.items():
+            normalized = str(key).lower()
+            if any(
+                marker in normalized
+                for marker in (
+                    "token",
+                    "secret",
+                    "password",
+                    "cookie",
+                    "authorization",
+                    "pairing_id",
+                )
+            ):
+                result[str(key)] = "[redacted]"
+            else:
+                result[str(key)] = _safe_log_record(item)
+        return result
+    if isinstance(value, list):
+        return [_safe_log_record(item) for item in value]
+    return value
+
+
 def _core_modules_sync(hass: HomeAssistant) -> list[dict[str, Any]]:
-    """Read the latest Core module supervisor status without blocking the event loop."""
     status_path = Path(hass.config.path(".joulina_core", "modules.json"))
     try:
         status = json.loads(status_path.read_text(encoding="utf-8"))
@@ -818,7 +843,8 @@ def _register_services(hass: HomeAssistant) -> None:
             except HomeAssistantError:
                 continue
         logs.sort(key=lambda item: float(item.get("timestamp") or 0), reverse=True)
-        return {"logs": logs[:limit], "generated_at": time.time()}
+        safe_logs = _safe_log_record(logs[:limit])
+        return {"logs": safe_logs, "generated_at": time.time()}
 
     async def _get_store(call: ServiceCall) -> dict[str, Any]:
         entry = _store_entry(hass)
