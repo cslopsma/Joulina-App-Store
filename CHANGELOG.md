@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.10
+
+- Show the secured noVNC browser immediately while app-owned modules prepare in the background.
+
 ## 1.7.9
 
 - Add bounded authenticated browser process diagnostics to health responses.

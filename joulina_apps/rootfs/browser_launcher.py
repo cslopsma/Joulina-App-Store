@@ -41,6 +41,8 @@ class BrowserRuntime:
         self.last_activity = 0.0
         self.state = "idle"
         self.error: str | None = None
+        self.message: str | None = None
+        self.splash_process: subprocess.Popen[bytes] | None = None
         self.start_task: asyncio.Task[None] | None = None
         self.idle_task: asyncio.Task[None] | None = None
         self.start_lock = asyncio.Lock()
@@ -121,11 +123,9 @@ class BrowserRuntime:
             self.module_key = key
             self.state = "starting"
             self.error = None
+            self.message = "Beveiligde browser starten..."
             self._cleanup_temporary_runtime(owner, module_id)
-            source, python, entrypoint = await asyncio.wait_for(
-                asyncio.to_thread(self._prepare, owner, module_id),
-                timeout=STARTUP_TIMEOUT_SECONDS,
-            )
+            source = self._module_spec(owner, module_id)[0]
             env = os.environ.copy()
             env.update(
                 {
@@ -137,9 +137,9 @@ class BrowserRuntime:
                 }
             )
             Path(env["XDG_RUNTIME_DIR"]).mkdir(parents=True, exist_ok=True)
-            commands = [
-                ("Xvfb", ["Xvfb", ":99", "-screen", "0", "1440x900x24", "-nolisten", "tcp"], 1.0),
-                ("fluxbox", ["fluxbox"], 0.5),
+            display_commands = [
+                ("Xvfb", ["Xvfb", ":99", "-screen", "0", "1440x900x24", "-nolisten", "tcp"], 0.5),
+                ("fluxbox", ["fluxbox"], 0.25),
                 (
                     "x11vnc",
                     [
@@ -153,38 +153,110 @@ class BrowserRuntime:
                         "-nopw",
                         "-quiet",
                     ],
-                    0.75,
+                    0.5,
                 ),
-                ("websockify", ["websockify", str(VNC_PORT), "localhost:5900"], 0.5),
-                (module_id, [str(python), str(entrypoint)], 2.0),
+                ("websockify", ["websockify", str(VNC_PORT), "localhost:5900"], 0.25),
             ]
-            for label, command, delay in commands:
-                log_path = Path("/tmp") / f"joulina-{label}.log"
-                log_path.write_text("", encoding="utf-8")
-                with log_path.open("ab") as log_file:
-                    process = subprocess.Popen(
-                        command,
-                        cwd=source,
-                        env=env,
-                        stdout=log_file,
-                        stderr=subprocess.STDOUT,
-                    )
-                self.processes.append(process)
-                self.process_labels[process] = label
-                self.process_logs[process] = log_path
+            for label, command, delay in display_commands:
+                if not self._start_process(label, command, source, env):
+                    return
                 await asyncio.sleep(delay)
-                if process.poll() is not None:
-                    output = log_path.read_text(encoding="utf-8", errors="replace")[-800:].strip()
-                    detail = f" ({output})" if output else ""
+                if failure := self.failure_message():
                     self._stop_sync()
                     self.state = "error"
-                    self.error = (
-                        f"{label} exited during startup with code "
-                        f"{process.returncode}{detail}"
-                    )
+                    self.error = failure
                     return
+
+            self._start_splash(env)
+            self.state = "preparing"
+            self.message = "Browser is gestart; Google-koppeling voorbereiden..."
+            _, python, entrypoint = await asyncio.wait_for(
+                asyncio.to_thread(self._prepare, owner, module_id),
+                timeout=STARTUP_TIMEOUT_SECONDS,
+            )
+            self.message = "Google-aanmelding openen..."
+            if not self._start_process(
+                module_id, [str(python), str(entrypoint)], source, env
+            ):
+                return
+            await asyncio.sleep(1.0)
+            if failure := self.failure_message():
+                self._stop_sync()
+                self.state = "error"
+                self.error = failure
+                return
+            self._stop_splash()
             self.module_key = key
             self.state = "running"
+            self.message = None
+
+    def _start_process(
+        self,
+        label: str,
+        command: list[str],
+        cwd: Path,
+        env: dict[str, str],
+    ) -> bool:
+        log_path = Path("/tmp") / f"joulina-{label}.log"
+        log_path.write_text("", encoding="utf-8")
+        with log_path.open("ab") as log_file:
+            process = subprocess.Popen(
+                command,
+                cwd=cwd,
+                env=env,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+            )
+        self.processes.append(process)
+        self.process_labels[process] = label
+        self.process_logs[process] = log_path
+        if process.poll() is None:
+            return True
+        output = log_path.read_text(encoding="utf-8", errors="replace")[-800:].strip()
+        detail = f" ({output})" if output else ""
+        self._stop_sync()
+        self.state = "error"
+        self.error = f"{label} exited with code {process.returncode}{detail}"
+        return False
+
+    def _start_splash(self, env: dict[str, str]) -> None:
+        profile = Path("/tmp/joulina-browser-splash")
+        shutil.rmtree(profile, ignore_errors=True)
+        page = Path("/tmp/joulina-browser-start.html")
+        page.write_text(
+            "<meta charset='utf-8'><style>body{font:20px sans-serif;"
+            "background:#111315;color:#eee;display:grid;place-items:center;"
+            "margin:0}main{max-width:600px;padding:40px}p{color:#b9c0c8}</style>"
+            "<main><h1>Google-koppeling voorbereiden</h1>"
+            "<p>De beveiligde browser start; de laatste onderdelen worden geladen.</p>"
+            "</main>",
+            encoding="utf-8",
+        )
+        self.splash_process = subprocess.Popen(
+            [
+                "/usr/bin/chromium",
+                "--no-sandbox",
+                "--disable-dev-shm-usage",
+                "--no-first-run",
+                "--start-maximized",
+                f"--user-data-dir={profile}",
+                page.as_uri(),
+            ],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    def _stop_splash(self) -> None:
+        if self.splash_process and self.splash_process.poll() is None:
+            self.splash_process.terminate()
+            try:
+                self.splash_process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.splash_process.kill()
+                self.splash_process.wait(timeout=5)
+        self.splash_process = None
+        shutil.rmtree(Path("/tmp/joulina-browser-splash"), ignore_errors=True)
 
     def failure_message(self) -> str | None:
         for process in self.processes:
@@ -207,6 +279,7 @@ class BrowserRuntime:
         profile.mkdir(parents=True, exist_ok=True)
 
     def _stop_sync(self) -> None:
+        self._stop_splash()
         for process in reversed(self.processes):
             if process.poll() is None:
                 process.terminate()
@@ -286,9 +359,9 @@ async function poll() {{
     const response = await fetch('health?owner={owner}&module={module_id}');
     const data = await response.json();
     status.textContent = data.message || data.state;
-    if (data.state === 'running') {{
+    if (data.state === 'running' || data.state === 'preparing') {{
       window.opener?.postMessage({{
-        type: 'joulina-google-auth-status', state: 'running'
+        type: 'joulina-google-auth-status', state: data.state
       }}, location.origin);
       location.replace('vnc.html?autoconnect=true&resize=scale&reconnect=true&path=joulina_app_store/browser/websockify');
     }}
@@ -337,7 +410,7 @@ async def browser_health(_request: web.Request) -> web.Response:
         {
             "state": runtime.state,
             "module": runtime.module_key,
-            "message": runtime.error,
+            "message": runtime.error or runtime.message,
             "logs": logs,
         }
     )
