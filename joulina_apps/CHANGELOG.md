@@ -1,5 +1,10 @@
 # Joulina Apps changelog
 
+## 1.7.66
+
+- Show product-owned Tracking Bridge diagnostics in the Core Logs export.
+- Keep Core, app, and module events together for one end-to-end troubleshooting timeline.
+
 ## 1.7.65
 
 - Fix the desktop sidebar ending above the bottom by using the full dynamic Home Assistant panel viewport.

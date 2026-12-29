@@ -4,6 +4,11 @@
 
 - Nothing yet.
 
+## 1.7.66
+
+- Aggregate product-owned diagnostic JSON files into Core Logs.
+- Show Tracking Bridge readiness, plugin, heartbeat, and browser-session state alongside Core and Bridge runtime logs.
+
 ## 1.7.65
 
 - Fix the desktop sidebar stopping one Home Assistant header-height above the bottom by using the full dynamic panel viewport.

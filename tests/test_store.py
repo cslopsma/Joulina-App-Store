@@ -48,6 +48,19 @@ verify_archive = STORE_MODULE.verify_archive
 REPOSITORY = "owner/private-repo"
 
 
+def test_store_aggregates_app_diagnostic_files() -> None:
+    source = (
+        Path(__file__).parents[1]
+        / "custom_components"
+        / "joulina_app_store"
+        / "__init__.py"
+    ).read_text(encoding="utf-8")
+
+    assert '"app-diagnostics"' in source
+    assert 'diagnostic_path.read_text' in source
+    assert '"owner": owner' in source
+
+
 def test_store_exposes_safe_logs_view() -> None:
     """Core exposes module/app logs without requiring product-owned UI duplication."""
     root = Path(__file__).parents[1] / "custom_components" / "joulina_app_store"

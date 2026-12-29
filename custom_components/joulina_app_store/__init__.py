@@ -828,6 +828,25 @@ def _register_services(hass: HomeAssistant) -> None:
         if isinstance(core_records, list):
             logs.extend(record for record in core_records if isinstance(record, dict))
 
+        app_diagnostics_dir = Path(hass.config.path(".joulina_core", "app-diagnostics"))
+        try:
+            diagnostic_files = await hass.async_add_executor_job(
+                list, app_diagnostics_dir.glob("*.json")
+            )
+        except OSError:
+            diagnostic_files = []
+        for diagnostic_path in diagnostic_files:
+            try:
+                records = json.loads(
+                    await hass.async_add_executor_job(
+                        diagnostic_path.read_text, "utf-8"
+                    )
+                )
+                if isinstance(records, list):
+                    logs.extend(record for record in records if isinstance(record, dict))
+            except (OSError, ValueError):
+                continue
+
         modules = await hass.async_add_executor_job(_core_modules_sync, hass)
         for module in modules:
             owner = str(module.get("owner") or "")
