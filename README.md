@@ -2,7 +2,7 @@
 
 Joulina Apps is the fixed Core layer for the ecosystem, delivered as a Home Assistant Apps/Supervisor container add-on. Core provides the App Store, installs and updates Home Assistant apps, resolves app capabilities and permissions, supervises app-owned runtime modules, and reports health. Every product above Core has its own repository and release lifecycle. It is not a HACS app.
 
-The active product layers are Joulina Apps Core, Joulina-Tracking, and the Joulina Chromium Helper. Tracking owns Google Find My authentication and server-side account state. The Chromium Helper is a standalone browser-extension app and handles only the normal-browser callback. Core contains no Chromium, noVNC, tracker, or Google-authentication runtime.
+The active product layers are Joulina Apps Core, Joulina-Tracking, Joulina Floorplan, and the Joulina Chromium Bridge. Products above Core are installed, updated, and removed without restarting Home Assistant; only an update of Core itself restarts it, once. Tracking owns Google Find My authentication and server-side account state. Floorplan owns the drawn floor plans. The Chromium Bridge is a companion add-on with a browser plugin and handles only the normal-browser callback. Core contains no Chromium, noVNC, tracker, or Google-authentication runtime.
 
 This repository contains no tracker logic, Google account flow, account keys, release assets, or private repository token. It provides one Home Assistant admin panel for catalog, private access, verification, installation, updates, and restart status.
 
