@@ -1,5 +1,9 @@
 # Joulina Apps changelog
 
+## 1.7.73
+
+- The Store and all apps and add-ons now have a menu on phones and tablets, including a way back to the Home Assistant menu.
+
 ## 1.7.72
 
 - Module updates now take effect immediately, also for modules that are in continuous use, without restarting Home Assistant.

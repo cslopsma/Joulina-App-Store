@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.73
+
+- Give the shared product shell a menu on phones and tablets. Below 520 px the navigation was hidden, so only the first page of the Store and every product could be opened.
+- Open the menu from the top bar as a side panel; close it with a page choice, the close button, the backdrop, or Escape. It stays open while a product refreshes its page.
+- Add access to the Home Assistant sidebar from that menu.
+- Keep page content within the screen width in product panels on narrow screens.
+
 ## 1.7.72
 
 - Replace a running on-demand module as soon as its files change. Modules kept alive by regular requests, such as a browser heartbeat, previously kept running their old code after an update.

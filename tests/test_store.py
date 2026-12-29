@@ -144,6 +144,29 @@ def test_data_permissions_have_dedicated_page_and_stable_scroll() -> None:
     assert 'calc(100dvh - 64px)' not in shell_js
 
 
+def test_shared_shell_keeps_navigation_reachable_on_phones() -> None:
+    """Every product gets its phone menu from the shell, never a hidden navigation."""
+    shell_js = (
+        Path(__file__).parents[1]
+        / "custom_components"
+        / "joulina_app_store"
+        / "www"
+        / "product-shell.js"
+    ).read_text(encoding="utf-8")
+    narrow = shell_js[shell_js.index("@media(max-width:900px)") : shell_js.index("export function joulinaProductShell")]
+
+    assert not [
+        line
+        for line in narrow.splitlines()
+        if ".joulina-product-nav" in line and "display:none" in line
+    ]
+    assert ".joulina-shell.menu-open .joulina-rail { visibility:visible;" in narrow
+    assert "data-joulina-menu-open" in shell_js
+    assert '"hass-toggle-menu"' in shell_js
+    # Products render their page again at any time; the open menu must survive that.
+    assert "if (host._joulinaMenuOpen) {" in shell_js
+
+
 def test_store_exposes_action_errors_and_refresh_state() -> None:
     """Update and refresh actions cannot silently fail in the shared shell."""
     app_js = (
