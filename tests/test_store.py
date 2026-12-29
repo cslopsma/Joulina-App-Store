@@ -330,6 +330,18 @@ class FakeGitHubSession:
         return FakeGitHubResponse(status)
 
 
+def test_core_is_supervisor_addon_with_visible_changelog() -> None:
+    root = Path(__file__).parents[1]
+    config = (root / "joulina_apps" / "config.yaml").read_text(encoding="utf-8")
+    changelog = (root / "joulina_apps" / "CHANGELOG.md").read_text(encoding="utf-8")
+    version = re.search(r'^version:\s*["\']([^"\']+)', config, flags=re.MULTILINE)
+
+    assert version is not None
+    assert f"## {version.group(1)}" in changelog
+    assert not (root / "hacs.json").exists()
+    assert "Home Assistant Apps/Supervisor container add-on" in (root / "README.md").read_text(encoding="utf-8")
+
+
 def test_release_changelog_exporter_uses_exact_version_section() -> None:
     spec = importlib.util.spec_from_file_location(
         "release_notes_under_test",

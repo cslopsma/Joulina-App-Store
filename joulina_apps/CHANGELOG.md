@@ -1,0 +1,18 @@
+# Joulina Apps changelog
+
+## 1.7.63
+
+- Fix Chromium Bridge pairing responses that were accepted by the runtime but lost in Home Assistant.
+- Let Home Assistant own CORS response headers for the unauthenticated pairing endpoint.
+- Replay pairing with the same correlation ID after a transient module-gateway disconnect.
+
+## 1.7.62
+
+- Add a dedicated Datatoestemming page directly below Toegang.
+- Stabilize the shared product shell with one desktop content scroll container and mobile document scrolling.
+- Fix Tracking's Chromium Bridge pairing status, permission route, offline state, and popup sizing.
+- Show GitHub release changelogs in Home Assistant and before Core-store installations.
+
+## 1.7.61
+
+- Forward safe pairing token hash prefixes to Bridge runtime diagnostics without exposing the one-time token.

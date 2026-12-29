@@ -1,6 +1,6 @@
 # Joulina Apps Core
 
-Joulina Apps is the fixed Core layer for the ecosystem. Core provides the App Store, installs and updates Home Assistant apps, resolves app capabilities and permissions, supervises app-owned runtime modules, and reports health. Every product above Core has its own repository and release lifecycle.
+Joulina Apps is the fixed Core layer for the ecosystem, delivered as a Home Assistant Apps/Supervisor container add-on. Core provides the App Store, installs and updates Home Assistant apps, resolves app capabilities and permissions, supervises app-owned runtime modules, and reports health. Every product above Core has its own repository and release lifecycle. It is not a HACS app.
 
 The active product layers are Joulina Apps Core, Joulina-Tracking, and the Joulina Chromium Helper. Tracking owns Google Find My authentication and server-side account state. The Chromium Helper is a standalone browser-extension app and handles only the normal-browser callback. Core contains no Chromium, noVNC, tracker, or Google-authentication runtime.
 
@@ -26,7 +26,7 @@ This repository contains no tracker logic, Google account flow, account keys, re
 6. Enter the GitHub read-only **Contents** key once in **Toegang**.
 7. Install official or custom Joulina apps there.
 
-The add-on is updated through Home Assistant Apps whenever the Joulina Store changes. Supervisor shows the same version for the add-on and embedded Store. Installed Joulina apps, such as Tracking, are installed and updated from inside the Joulina Store panel.
+The container add-on is updated through Home Assistant **Apps** and Supervisor whenever the Joulina Store changes. Core is not a Marketplace/HACS product. Supervisor shows the same version for the add-on and embedded Store, using `joulina_apps/CHANGELOG.md` in the update dialog. Installed Joulina apps, such as Tracking, are installed and updated from inside the Joulina Store panel.
 
 For systems without the Home Assistant Apps/Supervisor runtime, `joulina-apps.zip` remains a manual bootstrap fallback.
 
@@ -52,11 +52,11 @@ See [CONTRACTS.md](CONTRACTS.md) for the full capability, dependency, privacy, h
 
 ## Core releases
 
-Keep every Core update in the matching version section of `CHANGELOG.md`. Before creating a GitHub release, export that section and use it as the release body so Home Assistant/HACS can show the changes during the update process:
+Keep every Core update in the matching version sections of both `CHANGELOG.md` and `joulina_apps/CHANGELOG.md`. The add-on-local changelog is shown by Home Assistant Supervisor in the container update dialog; the root changelog is exported into the GitHub release body.
 
 ```powershell
-python scripts/export_release_notes.py 1.7.62 --output .release-notes.md
-gh release create v1.7.62 --notes-file .release-notes.md
+python scripts/export_release_notes.py 1.7.64 --output .release-notes.md
+gh release create v1.7.64 --notes-file .release-notes.md
 ```
 
 ## Separate responsibilities
