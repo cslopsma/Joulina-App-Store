@@ -82,6 +82,21 @@ def test_log_export_redacts_secret_fields() -> None:
     assert '"[redacted]"' in source
 
 
+def test_data_permissions_have_dedicated_page_and_stable_scroll() -> None:
+    app_root = Path(__file__).parents[1] / "custom_components" / "joulina_app_store" / "www"
+    app_js = (app_root / "app.js").read_text(encoding="utf-8")
+    shell_js = (app_root / "product-shell.js").read_text(encoding="utf-8")
+
+    assert 'data-view="permissions"' in app_js
+    assert 'renderPermissions()' in app_js
+    assert 'this.view === "permissions"' in app_js
+    assert '.joulina-content { width:min(1120px,100%); min-width:0; min-height:0;' in shell_js
+    assert 'overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable' in shell_js
+    assert '.joulina-workspace { min-width:0; min-height:0; display:grid;' in shell_js
+    assert '.joulina-rail { position:sticky; top:0; height:100%; min-height:0;' in shell_js
+    assert 'height:100vh' not in shell_js
+
+
 def test_store_exposes_action_errors_and_refresh_state() -> None:
     """Update and refresh actions cannot silently fail in the shared shell."""
     app_js = (
@@ -261,6 +276,7 @@ def release(assets: list[dict] | None = None) -> dict:
     return {
         "tag_name": "v0.3.16",
         "html_url": "https://github.com/owner/private-repo/releases/tag/v0.3.16",
+        "body": "## Changes\n- Show release notes before updating.",
         "assets": assets,
     }
 
@@ -312,6 +328,32 @@ class FakeGitHubSession:
     def get(self, url: str, **_kwargs):
         status = self.release_status if url.endswith("/releases/latest") else self.repository_status
         return FakeGitHubResponse(status)
+
+
+def test_release_changelog_exporter_uses_exact_version_section() -> None:
+    spec = importlib.util.spec_from_file_location(
+        "release_notes_under_test",
+        Path(__file__).parents[1] / "scripts" / "export_release_notes.py",
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    notes = module.release_notes("v1.7.61")
+    assert "Forward safe pairing token hash prefixes" in notes
+    assert "1.7.60" not in notes
+
+
+def test_release_changelog_is_visible_in_update_flows() -> None:
+    root = Path(__file__).parents[1] / "custom_components" / "joulina_app_store"
+    update_py = (root / "update.py").read_text(encoding="utf-8")
+    init_py = (root / "__init__.py").read_text(encoding="utf-8")
+    app_js = (root / "www" / "app.js").read_text(encoding="utf-8")
+
+    assert "self._attr_release_summary = self._release.release_summary" in update_py
+    assert '"release_summary": release_summary' in init_py
+    assert "releaseSummary: app.release_summary" in app_js
+    assert "Wijzigingen in deze versie" in app_js
 
 
 @pytest.mark.asyncio
@@ -374,6 +416,7 @@ def test_parse_release_accepts_only_matching_github_assets() -> None:
     """A release must belong to the configured private repository."""
     parsed = parse_release(release(), REPOSITORY)
     assert parsed.version == "0.3.16"
+    assert parsed.release_summary == "## Changes\n- Show release notes before updating."
 
     hostile = release()
     hostile["assets"][0]["url"] = (

@@ -50,6 +50,15 @@ For systems without the Home Assistant Apps/Supervisor runtime, `joulina-apps.zi
 
 See [CONTRACTS.md](CONTRACTS.md) for the full capability, dependency, privacy, health, and rollback protocol. Apps communicate only through versioned Home Assistant services/events and do not import another app's internal Python code.
 
+## Core releases
+
+Keep every Core update in the matching version section of `CHANGELOG.md`. Before creating a GitHub release, export that section and use it as the release body so Home Assistant/HACS can show the changes during the update process:
+
+```powershell
+python scripts/export_release_notes.py 1.7.62 --output .release-notes.md
+gh release create v1.7.62 --notes-file .release-notes.md
+```
+
 ## Separate responsibilities
 
 The public App Store is maintained independently from private Joulina repositories. It reads official and custom private apps, supports clean first installs, and removes stale failed-install work directories automatically. Python/dependency changes still require the Home Assistant restart offered by the panel. The Store icon is bundled at `custom_components/joulina_app_store/brand/icon.png`.

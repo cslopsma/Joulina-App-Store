@@ -214,6 +214,7 @@ class ReleaseInfo:
     zip_url: str
     checksum_url: str
     asset_name: str
+    release_summary: str = ""
 
 
 @dataclass(frozen=True)
@@ -280,6 +281,7 @@ def parse_release(data: dict[str, Any], repository: str) -> ReleaseInfo:
         zip_url=str(zip_url),
         checksum_url=str(checksum_url),
         asset_name=str(asset_name),
+        release_summary=str(data.get("body") or "").strip(),
     )
 
 

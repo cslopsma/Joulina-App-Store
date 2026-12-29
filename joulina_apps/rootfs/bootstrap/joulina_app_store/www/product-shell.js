@@ -1,8 +1,8 @@
 export const JOULINA_PRODUCT_THEME = `
-:host { display:block; width:100%; min-height:100%; color:var(--primary-text-color); background:var(--primary-background-color); font-family:var(--ha-font-family,Roboto,"Noto Sans",sans-serif); letter-spacing:0; overflow-x:hidden; }
+:host { display:block; width:100%; height:100%; min-height:0; color:var(--primary-text-color); background:var(--primary-background-color); font-family:var(--ha-font-family,Roboto,"Noto Sans",sans-serif); letter-spacing:0; overflow:hidden; }
 :host * { box-sizing:border-box; }
-.joulina-shell { display:grid; grid-template-columns:240px minmax(0,1fr); min-height:100vh; }
-.joulina-rail { position:sticky; top:0; height:100vh; display:flex; flex-direction:column; padding:28px 20px; border-right:1px solid var(--divider-color); background:var(--card-background-color); }
+.joulina-shell { display:grid; grid-template-columns:240px minmax(0,1fr); height:100%; min-height:0; }
+.joulina-rail { position:sticky; top:0; height:100%; min-height:0; display:flex; flex-direction:column; padding:28px 20px; overflow:auto; border-right:1px solid var(--divider-color); background:var(--card-background-color); }
 .joulina-brand { display:flex; align-items:center; gap:14px; min-width:0; margin:0 8px 22px; }
 .joulina-brand-mark { width:48px; height:48px; flex:0 0 48px; display:block; object-fit:contain; }
 .joulina-brand-copy { display:grid; gap:2px; min-width:0; }
@@ -15,23 +15,25 @@ export const JOULINA_PRODUCT_THEME = `
 .joulina-product-nav > span, .joulina-product-nav button.active { color:#087f8c; background:color-mix(in srgb,#087f8c 12%,transparent); font-weight:700; }
 .joulina-product-nav button:hover { color:#087f8c; background:color-mix(in srgb,#087f8c 7%,transparent); }
 .joulina-rail-footer { margin-top:auto; padding:18px 10px 0; border-top:1px solid var(--divider-color); color:var(--secondary-text-color); font-size:12px; line-height:1.5; }
-.joulina-workspace { min-width:0; }
+.joulina-workspace { min-width:0; min-height:0; display:grid; grid-template-rows:auto minmax(0,1fr); overflow:hidden; }
 .joulina-topbar { min-height:64px; display:flex; align-items:center; justify-content:space-between; gap:20px; padding:12px clamp(24px,4vw,64px); border-bottom:1px solid var(--divider-color); background:color-mix(in srgb,var(--card-background-color) 94%,transparent); }
 .joulina-topbar strong { font-size:14px; }
 .joulina-topbar-main { min-width:0; }
 .joulina-topbar-main span { display:block; margin-top:2px; color:var(--secondary-text-color); font-size:11px; text-transform:uppercase; }
 .joulina-topbar-aside { min-width:0; }
-.joulina-content { width:min(1120px,100%); padding:48px clamp(24px,4vw,64px) 80px; }
+.joulina-content { width:min(1120px,100%); min-width:0; min-height:0; padding:48px clamp(24px,4vw,64px) 80px; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
 .joulina-content > :first-child { margin-top:0; }
 .joulina-shell button, .joulina-shell input, .joulina-shell select, .joulina-shell textarea { font:inherit; letter-spacing:0; }
 @media(max-width:900px) {
-  .joulina-shell { grid-template-columns:1fr; }
+  :host { height:auto; min-height:100%; overflow:visible; }
+  .joulina-shell { grid-template-columns:1fr; height:auto; }
+  .joulina-workspace { display:block; overflow:visible; }
   .joulina-rail { position:static; height:auto; padding:18px 20px 14px; border-right:0; border-bottom:1px solid var(--divider-color); }
   .joulina-brand { margin-bottom:14px; }
   .joulina-core-back { margin-bottom:0; }
   .joulina-product-nav { grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); }
   .joulina-rail-footer { display:none; }
-  .joulina-content { padding-top:32px; }
+  .joulina-content { padding-top:32px; overflow:visible; }
 }
 @media(max-width:520px) {
   .joulina-topbar { align-items:flex-start; flex-direction:column; padding-block:14px; }

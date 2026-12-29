@@ -1113,6 +1113,7 @@ def _register_services(hass: HomeAssistant) -> None:
         installed = "0.0.0" if browser_extension else await _installed_version(hass, domain)
         latest = str(connection.get("latest_version") or installed)
         release_url = str(connection.get("release_url") or "") or None
+        release_summary = ""
         error = None
         repository_access = "missing"
         access_message = None
@@ -1121,6 +1122,7 @@ def _register_services(hass: HomeAssistant) -> None:
                 release = await JoulinaAppStore(hass, repository, token).latest_release()
                 latest = release.version
                 release_url = release.release_url
+                release_summary = release.release_summary
                 repository_access = "available"
             except RepositoryAccessError as err:
                 repository_access = "denied"
@@ -1202,6 +1204,7 @@ def _register_services(hass: HomeAssistant) -> None:
                 "latest_version": latest,
                 "update_available": latest_version > installed_version,
                 "release_url": release_url,
+                "release_summary": release_summary,
                 "install_url": connection.get("install_url"),
                 "launch_path": connection.get("launch_path"),
                 "repository_access": repository_access,

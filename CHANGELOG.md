@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Nothing yet.
+
+## 1.7.62
+
+- Add a dedicated Datatoestemming page directly below Toegang.
+- Stabilize the shared product shell with one desktop content scroll container and mobile document scrolling.
+- Fix Tracking's Chromium Bridge pairing status, permission route, offline state, and popup sizing.
+- Show GitHub release changelogs in Home Assistant and before Core-store installations.
+
 ## 1.7.61
 
 - Forward safe pairing token hash prefixes to Bridge runtime diagnostics without exposing the one-time token.
