@@ -831,7 +831,7 @@ def _register_services(hass: HomeAssistant) -> None:
         app_diagnostics_dir = Path(hass.config.path(".joulina_core", "app-diagnostics"))
         try:
             diagnostic_files = await hass.async_add_executor_job(
-                list, app_diagnostics_dir.glob("*.json")
+                lambda: list(app_diagnostics_dir.rglob("*.json"))
             )
         except OSError:
             diagnostic_files = []
@@ -842,8 +842,21 @@ def _register_services(hass: HomeAssistant) -> None:
                         diagnostic_path.read_text, "utf-8"
                     )
                 )
-                if isinstance(records, list):
-                    logs.extend(record for record in records if isinstance(record, dict))
+                if not isinstance(records, list):
+                    continue
+                inferred_owner = (
+                    diagnostic_path.relative_to(app_diagnostics_dir).parts[0]
+                    if diagnostic_path.parent != app_diagnostics_dir
+                    else diagnostic_path.stem
+                )
+                for record in records:
+                    if not isinstance(record, dict):
+                        continue
+                    logs.append({
+                        "owner": inferred_owner,
+                        "source": f"{inferred_owner}.{diagnostic_path.stem}",
+                        **record,
+                    })
             except (OSError, ValueError):
                 continue
 
@@ -863,14 +876,16 @@ def _register_services(hass: HomeAssistant) -> None:
                 status = await _call_runtime_module_request(
                     hass, owner, module_id, "status", {}
                 )
-                diagnostics = status.get("diagnostics") if isinstance(status, dict) else []
+                diagnostics = []
+                if isinstance(status, dict):
+                    diagnostics = status.get("logs", status.get("diagnostics", []))
                 if isinstance(diagnostics, list):
                     for record in diagnostics:
                         if isinstance(record, dict):
                             logs.append({
                                 **record,
-                                "source": f"{owner}.{module_id}",
-                                "owner": owner,
+                                "source": record.get("source") or f"{owner}.{module_id}",
+                                "owner": record.get("owner") or owner,
                             })
             except HomeAssistantError:
                 continue

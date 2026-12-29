@@ -1,5 +1,10 @@
 # Joulina Apps changelog
 
+## 1.7.67
+
+- Discover logs from every Joulina app and module through one generic contract.
+- New products no longer require a Core update merely to appear in Core Logs.
+
 ## 1.7.66
 
 - Show product-owned Tracking Bridge diagnostics in the Core Logs export.

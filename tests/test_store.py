@@ -57,8 +57,11 @@ def test_store_aggregates_app_diagnostic_files() -> None:
     ).read_text(encoding="utf-8")
 
     assert '"app-diagnostics"' in source
-    assert 'diagnostic_path.read_text' in source
-    assert '"owner": owner' in source
+    assert 'app_diagnostics_dir.rglob("*.json")' in source
+    assert 'inferred_owner' in source
+    assert 'status.get("logs", status.get("diagnostics", []))' in source
+    assert 'record.get("source") or f"{owner}.{module_id}"' in source
+    assert 'record.get("owner") or owner' in source
 
 
 def test_store_exposes_safe_logs_view() -> None:

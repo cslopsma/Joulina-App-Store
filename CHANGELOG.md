@@ -4,6 +4,12 @@
 
 - Nothing yet.
 
+## 1.7.67
+
+- Generalize Core Logs so every new app/module can publish records without a Core code change.
+- Discover app logs recursively under `.joulina_core/app-diagnostics` and accept `status.logs` with legacy `status.diagnostics` compatibility.
+- Document the stable diagnostics contract for independent product releases.
+
 ## 1.7.66
 
 - Aggregate product-owned diagnostic JSON files into Core Logs.

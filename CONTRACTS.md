@@ -85,6 +85,19 @@ Requirements are intentionally limited to normal package specifiers with version
 
 Modules receive `JOULINA_MODULE_ID`, `JOULINA_OWNER`, `JOULINA_MODULE_VERSION`, `JOULINA_CONFIG_DIR`, and `JOULINA_RUNTIME_DIR`. They should communicate with Home Assistant-facing Joulina apps through declared services/events rather than importing another app's Python code.
 
+## Module and app diagnostics
+
+Core discovers diagnostics generically; a new product never requires a Core release just to appear in Logs. Runtime modules may return a bounded `logs` array from their existing `status` operation (`diagnostics` remains supported for compatibility). Each record may contain `timestamp`, `source`, `owner`, `level`, `event`, and safe text/detail fields.
+
+Home Assistant adapters or other product-owned code may additionally append bounded JSON arrays at either:
+
+```text
+/config/.joulina_core/app-diagnostics/<owner>.json
+/config/.joulina_core/app-diagnostics/<owner>/<module>.json
+```
+
+Core scans this directory recursively on every `get_logs` call. Products own writing, rotation, and event schema; Core owns discovery, timestamp sorting, redaction, presentation, filtering, and export. Tokens, cookies, passwords, authorization data, pairing IDs, and secret-bearing payloads are prohibited. Core never executes product code solely to discover logs beyond the normal generic `status` operation.
+
 ## Runtime entities and devices
 
 A loaded Core app can publish a complete entity snapshot through `joulina_app_store.sync_runtime_entities`. The snapshot is scoped to the owning app and module, so entities from different products never share device identifiers accidentally.
