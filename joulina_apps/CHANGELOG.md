@@ -1,5 +1,9 @@
 # Joulina Apps changelog
 
+## 1.7.70
+
+- Reload stale legacy consumers before capability requests when their installed version differs from loaded Python code.
+
 ## 1.7.69
 
 - Support secure, paired plugin update and diagnostic synchronization through the generic Core runtime endpoint.

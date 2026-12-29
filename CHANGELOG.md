@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.70
+
+- Reconcile a legacy consumer's installed and loaded Home Assistant versions before capability dispatch.
+- Live-reload only a stale consumer so newly installed browser-flow contracts are used without restarting Home Assistant.
+
 ## Unreleased
 
 - Nothing yet.

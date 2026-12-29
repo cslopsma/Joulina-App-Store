@@ -48,6 +48,19 @@ verify_archive = STORE_MODULE.verify_archive
 REPOSITORY = "owner/private-repo"
 
 
+def test_capability_calls_reconcile_stale_legacy_consumer_before_dispatch() -> None:
+    source = (COMPONENT_PATH / "__init__.py").read_text(encoding="utf-8")
+    capability_start = source.index("async def _call_capability")
+    capability_body = source[
+        capability_start:source.index("async def _save_capability_grants", capability_start)
+    ]
+
+    assert "installed_consumer" in capability_body
+    assert "_loaded_legacy_version(consumer_id)" in capability_body
+    assert "_live_activate_legacy_integration" in capability_body
+    assert capability_body.index("_live_activate_legacy_integration") < capability_body.index("resolve_dependencies")
+
+
 def test_core_refreshes_legacy_product_frontend_after_live_reload() -> None:
     source = (
         Path(__file__).parents[1]
