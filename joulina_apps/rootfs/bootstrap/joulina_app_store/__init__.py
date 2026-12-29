@@ -141,8 +141,11 @@ class JoulinaRuntimePairView(HomeAssistantView):
     ) -> web.Response:
         try:
             payload = await request.json()
-            heartbeat = str(payload.get("action") or "") == "heartbeat"
-            operation = "heartbeat_pairing" if heartbeat else "consume_pairing"
+            action = str(payload.get("action") or "")
+            operation = {
+                "heartbeat": "heartbeat_pairing",
+                "plugin_sync": "plugin_sync",
+            }.get(action, "consume_pairing")
             runtime_payload = {
                 "token": str(payload.get("token") or ""),
                 "pairing_id": str(payload.get("pairing_id") or ""),
@@ -150,6 +153,8 @@ class JoulinaRuntimePairView(HomeAssistantView):
                 "extension_version": str(payload.get("extension_version") or ""),
                 "correlation_id": str(payload.get("correlation_id") or ""),
                 "token_hash_prefix": str(payload.get("token_hash_prefix") or "")[:12],
+                "events": payload.get("events") if isinstance(payload.get("events"), list) else [],
+                "download": str(payload.get("plugin_action") or "") == "download",
             }
             try:
                 result = await _call_runtime_module_request(
@@ -187,10 +192,12 @@ class JoulinaRuntimePairView(HomeAssistantView):
                 status=403,
                 headers={"Cache-Control": "no-store"},
             )
-        return web.json_response(
-            {"paired": True, **({"pairing_id": result.get("pairing_id")} if result.get("pairing_id") else {})},
-            headers={"Cache-Control": "no-store"},
+        response = (
+            result
+            if operation == "plugin_sync"
+            else {"paired": True, **({"pairing_id": result.get("pairing_id")} if result.get("pairing_id") else {})}
         )
+        return web.json_response(response, headers={"Cache-Control": "no-store"})
 
 
 class JoulinaCoreUiView(HomeAssistantView):

@@ -1,5 +1,10 @@
 # Joulina Apps changelog
 
+## 1.7.69
+
+- Support secure, paired plugin update and diagnostic synchronization through the generic Core runtime endpoint.
+- Avoid future Bridge plugin updates depending on add-on-specific Home Assistant routes.
+
 ## 1.7.68
 
 - Refresh product panels automatically after live app updates.

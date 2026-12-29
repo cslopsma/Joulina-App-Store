@@ -4,6 +4,11 @@
 
 - Nothing yet.
 
+## 1.7.69
+
+- Add a strict paired `plugin_sync` operation to the existing generic Core runtime endpoint.
+- Let Core-runtime add-ons own future update metadata and diagnostic synchronization without registering legacy Home Assistant views.
+
 ## 1.7.68
 
 - Refresh a legacy product's registered frontend after a successful live code reload.

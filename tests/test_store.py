@@ -398,6 +398,8 @@ def test_pairing_view_uses_home_assistant_cors_and_replay() -> None:
 
     assert "cors_allowed = True" in pair_view
     assert "Access-Control-Allow-Origin" not in pair_view
+    assert '"plugin_sync": "plugin_sync"' in pair_view
+    assert 'operation == "plugin_sync"' in pair_view
     assert "except (ClientError, TimeoutError):" in pair_view
     assert 'if not runtime_payload["correlation_id"]' in pair_view
     assert 'headers={"Cache-Control": "no-store"}' in pair_view
