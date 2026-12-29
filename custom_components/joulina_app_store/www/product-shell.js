@@ -1,7 +1,7 @@
 export const JOULINA_PRODUCT_THEME = `
-:host { display:block; width:100%; height:100%; min-height:calc(100dvh - 64px); color:var(--primary-text-color); background:var(--primary-background-color); font-family:var(--ha-font-family,Roboto,"Noto Sans",sans-serif); letter-spacing:0; overflow:hidden; }
+:host { display:block; width:100%; height:100dvh; min-height:100dvh; color:var(--primary-text-color); background:var(--primary-background-color); font-family:var(--ha-font-family,Roboto,"Noto Sans",sans-serif); letter-spacing:0; overflow:hidden; }
 :host * { box-sizing:border-box; }
-.joulina-shell { display:grid; grid-template-columns:240px minmax(0,1fr); height:100%; min-height:calc(100dvh - 64px); }
+.joulina-shell { display:grid; grid-template-columns:240px minmax(0,1fr); height:100dvh; min-height:100dvh; }
 .joulina-rail { position:sticky; top:0; height:100%; min-height:0; display:flex; flex-direction:column; padding:28px 20px; overflow:auto; border-right:1px solid var(--divider-color); background:var(--card-background-color); }
 .joulina-brand { display:flex; align-items:center; gap:14px; min-width:0; margin:0 8px 22px; }
 .joulina-brand-mark { width:48px; height:48px; flex:0 0 48px; display:block; object-fit:contain; }

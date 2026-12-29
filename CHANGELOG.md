@@ -4,6 +4,11 @@
 
 - Nothing yet.
 
+## 1.7.65
+
+- Fix the desktop sidebar stopping one Home Assistant header-height above the bottom by using the full dynamic panel viewport.
+- Keep the mobile sidebar in normal document flow with no forced viewport height.
+
 ## 1.7.64
 
 - Keep the shared Joulina sidebar stretched to the bottom of the available Home Assistant panel viewport.

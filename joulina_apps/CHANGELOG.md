@@ -1,5 +1,10 @@
 # Joulina Apps changelog
 
+## 1.7.65
+
+- Fix the desktop sidebar ending above the bottom by using the full dynamic Home Assistant panel viewport.
+- Keep mobile navigation in normal document flow.
+
 ## 1.7.64
 
 - Keep the Joulina sidebar stretched to the bottom of the available Home Assistant panel viewport.
