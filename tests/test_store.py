@@ -93,6 +93,8 @@ def test_data_permissions_have_dedicated_page_and_stable_scroll() -> None:
     assert '.joulina-content { width:min(1120px,100%); min-width:0; min-height:0;' in shell_js
     assert 'overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable' in shell_js
     assert '.joulina-workspace { min-width:0; min-height:0; display:grid;' in shell_js
+    assert ':host { display:block; width:100%; height:100%; min-height:calc(100dvh - 64px);' in shell_js
+    assert '.joulina-shell { display:grid; grid-template-columns:240px minmax(0,1fr); height:100%; min-height:calc(100dvh - 64px);' in shell_js
     assert '.joulina-rail { position:sticky; top:0; height:100%; min-height:0;' in shell_js
     assert 'height:100vh' not in shell_js
 

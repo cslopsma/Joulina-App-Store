@@ -1,5 +1,10 @@
 # Joulina Apps changelog
 
+## 1.7.64
+
+- Keep the Joulina sidebar stretched to the bottom of the available Home Assistant panel viewport.
+- Preserve document scrolling on mobile and one internal content scroll on desktop.
+
 ## 1.7.63
 
 - Fix Chromium Bridge pairing responses that were accepted by the runtime but lost in Home Assistant.
