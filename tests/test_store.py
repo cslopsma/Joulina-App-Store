@@ -48,6 +48,19 @@ verify_archive = STORE_MODULE.verify_archive
 REPOSITORY = "owner/private-repo"
 
 
+def test_core_refreshes_legacy_product_frontend_after_live_reload() -> None:
+    source = (
+        Path(__file__).parents[1]
+        / "custom_components"
+        / "joulina_app_store"
+        / "__init__.py"
+    ).read_text(encoding="utf-8")
+
+    assert 'if auto_configured and hass.services.has_service(result.domain, "reload_frontend")' in source
+    assert '"reload_frontend"' in source
+    assert 'return_response=True' in source
+
+
 def test_store_aggregates_app_diagnostic_files() -> None:
     source = (
         Path(__file__).parents[1]

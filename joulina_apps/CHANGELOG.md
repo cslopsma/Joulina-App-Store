@@ -1,5 +1,10 @@
 # Joulina Apps changelog
 
+## 1.7.68
+
+- Refresh product panels automatically after live app updates.
+- Avoid stale frontend code requiring an unnecessary Home Assistant cleanup or restart.
+
 ## 1.7.67
 
 - Discover logs from every Joulina app and module through one generic contract.

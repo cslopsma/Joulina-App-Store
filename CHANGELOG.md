@@ -4,6 +4,11 @@
 
 - Nothing yet.
 
+## 1.7.68
+
+- Refresh a legacy product's registered frontend after a successful live code reload.
+- Call a product-owned `reload_frontend` service when available so updated panels no longer keep stale module URLs in memory.
+
 ## 1.7.67
 
 - Generalize Core Logs so every new app/module can publish records without a Core code change.

@@ -1642,6 +1642,14 @@ def _register_services(hass: HomeAssistant) -> None:
             except Exception:  # noqa: BLE001 - restart only on real live activation failure
                 activation_pending = True
                 restart_required = True
+        if auto_configured and hass.services.has_service(result.domain, "reload_frontend"):
+            await hass.services.async_call(
+                result.domain,
+                "reload_frontend",
+                {},
+                blocking=True,
+                return_response=True,
+            )
         return {
             "success": True,
             "version": result.version,
