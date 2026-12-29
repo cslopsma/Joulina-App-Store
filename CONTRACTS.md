@@ -50,6 +50,8 @@ For `runtime: "joulina_core"` and `runtime: "joulina_addon"`, Core owns lifecycl
 
 A Core-owned add-on may declare `joulina.panel` (`path`, `component`, `asset`, optional title/icon) and `joulina.assets`. Core registers/removes the panel live, serves the asset through its authenticated UI route, and exposes only explicitly declared downloads. Install, update, rollback, and uninstall do not restart Home Assistant or the Core add-on; the supervisor stops removed module processes during its normal reconciliation poll.
 
+The panel script must define its element during normal evaluation: import other files statically and never use `await` at the top level. Home Assistant creates the element as soon as the script reports `load`, which does not wait for a top-level `await`; the data it sets then never reaches the element and the page stays empty.
+
 ### Self-description
 
 Core never names a product. Everything the Store shows about one comes from its own manifest, and the catalog repeats these fields for products that are not installed yet:
