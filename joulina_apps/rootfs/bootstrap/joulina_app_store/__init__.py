@@ -517,19 +517,6 @@ def _remove_legacy_component_sync(hass: HomeAssistant, domain: str) -> None:
         shutil.rmtree(component)
 
 
-def _loaded_legacy_version(domain: str) -> str | None:
-    """Return the version exported by an already loaded legacy app."""
-    candidates = (
-        sys.modules.get(f"custom_components.{domain}"),
-        sys.modules.get(f"custom_components.{domain}.const"),
-    )
-    versions = [getattr(module, "VERSION", None) for module in candidates if module]
-    for version in versions:
-        if version is not None:
-            return str(version)
-    return None
-
-
 def _forget_loaded_integration_sync(hass: HomeAssistant, domain: str) -> None:
     """Remove one live integration from Python and Home Assistant loader caches."""
     package = f"custom_components.{domain}"
@@ -1489,25 +1476,6 @@ def _register_services(hass: HomeAssistant) -> None:
     async def _call_capability(call: ServiceCall) -> dict[str, Any]:
         """Route one approved consumer request to a versioned capability endpoint."""
         consumer_id = str(call.data["consumer"])
-        installed_consumer = await hass.async_add_executor_job(
-            _installed_manifest_sync, hass, consumer_id
-        )
-        if isinstance(installed_consumer, dict):
-            installed_version = normalize_version(str(installed_consumer.get("version") or ""))
-            loaded_version = _loaded_legacy_version(consumer_id)
-            if loaded_version and installed_version != normalize_version(loaded_version):
-                activated = await _live_activate_legacy_integration(
-                    hass,
-                    consumer_id,
-                    auto_configure=bool(
-                        isinstance(installed_consumer.get("joulina"), dict)
-                        and installed_consumer["joulina"].get("auto_config") is True
-                    ),
-                )
-                if not activated:
-                    raise HomeAssistantError(
-                        f"Consumer {consumer_id} could not reload its installed version"
-                    )
         entry = _store_entry(hass)
         if entry is None:
             raise HomeAssistantError("Joulina capability access is not configured")
@@ -1667,7 +1635,7 @@ def _register_services(hass: HomeAssistant) -> None:
             )
             if manifest:
                 await _register_runtime_panel(hass, manifest)
-        elif result.restart_required or first_install:
+        else:
             try:
                 auto_configured = await _live_activate_legacy_integration(
                     hass,

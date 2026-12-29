@@ -1,9 +1,13 @@
 # Changelog
 
+## 1.7.71
+
+- Keep capability dispatch opaque and remove the per-call consumer version reconciliation introduced in `1.7.70`.
+- Live-reload every updated legacy Home Assistant app once in the install lifecycle, so stale backend code cannot reach capability consumers later.
+
 ## 1.7.70
 
-- Reconcile a legacy consumer's installed and loaded Home Assistant versions before capability dispatch.
-- Live-reload only a stale consumer so newly installed browser-flow contracts are used without restarting Home Assistant.
+- Superseded by `1.7.71`; its per-call stale-consumer workaround is not required installation.
 
 ## Unreleased
 

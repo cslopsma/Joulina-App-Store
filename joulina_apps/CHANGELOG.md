@@ -1,8 +1,12 @@
 # Joulina Apps changelog
 
+## 1.7.71
+
+- Reload legacy Home Assistant apps as part of installation or update, then keep capability dispatch independent of product versions.
+
 ## 1.7.70
 
-- Reload stale legacy consumers before capability requests when their installed version differs from loaded Python code.
+- Superseded by `1.7.71`; skip this compensating release.
 
 ## 1.7.69
 

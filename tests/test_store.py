@@ -48,17 +48,20 @@ verify_archive = STORE_MODULE.verify_archive
 REPOSITORY = "owner/private-repo"
 
 
-def test_capability_calls_reconcile_stale_legacy_consumer_before_dispatch() -> None:
+def test_capability_dispatch_stays_opaque_and_reload_stays_in_install_path() -> None:
     source = (COMPONENT_PATH / "__init__.py").read_text(encoding="utf-8")
     capability_start = source.index("async def _call_capability")
     capability_body = source[
         capability_start:source.index("async def _save_capability_grants", capability_start)
     ]
+    install_body = source[source.index("async def _install_connection"):source.index("async def _call_runtime_module", source.index("async def _install_connection"))]
 
-    assert "installed_consumer" in capability_body
-    assert "_loaded_legacy_version(consumer_id)" in capability_body
-    assert "_live_activate_legacy_integration" in capability_body
-    assert capability_body.index("_live_activate_legacy_integration") < capability_body.index("resolve_dependencies")
+    assert "installed_consumer" not in capability_body
+    assert "_loaded_legacy_version" not in capability_body
+    assert "_live_activate_legacy_integration" not in capability_body
+    assert "if result.core_runtime:" in install_body
+    assert "\n        else:\n            try:\n                auto_configured = await _live_activate_legacy_integration" in install_body
+    assert "_live_activate_legacy_integration" in install_body
 
 
 def test_core_refreshes_legacy_product_frontend_after_live_reload() -> None:
