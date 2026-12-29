@@ -423,11 +423,9 @@ def test_pairing_view_uses_home_assistant_cors_and_replay() -> None:
 
 def test_release_changelog_is_visible_in_update_flows() -> None:
     root = Path(__file__).parents[1] / "custom_components" / "joulina_app_store"
-    update_py = (root / "update.py").read_text(encoding="utf-8")
     init_py = (root / "__init__.py").read_text(encoding="utf-8")
     app_js = (root / "www" / "app.js").read_text(encoding="utf-8")
 
-    assert "self._attr_release_summary = self._release.release_summary" in update_py
     assert '"release_summary": release_summary' in init_py
     assert "releaseSummary: app.release_summary" in app_js
     assert "Wijzigingen in deze versie" in app_js
@@ -589,6 +587,60 @@ def test_core_runtime_package_installs_without_ha_adapter(tmp_path, runtime: str
         / "manifest.json"
     ).is_file()
     assert not (tmp_path / "custom_components" / "joulina_example").exists()
+
+
+def test_core_contains_no_product_specific_logic() -> None:
+    """Products describe themselves; naming one here would force Core updates."""
+    for path in COMPONENT_PATH.rglob("*"):
+        if path.suffix in {".py", ".js"}:
+            source = path.read_text(encoding="utf-8").lower()
+            for product in ("joulina_tracking", "joulina-tracking", "google_auth", "browser_bridge"):
+                assert product not in source, f"{path.name} names {product}"
+
+
+def test_products_declare_their_own_launch_path() -> None:
+    launch_path = STORE_MODULE.declared_launch_path
+    assert launch_path({"joulina": {"launch_path": "/demo", "panel": {"path": "x"}}}) == "/demo"
+    assert launch_path({"joulina": {"panel": {"path": "demo-panel"}}}) == "/demo-panel"
+    assert launch_path({"domain": "joulina_demo"}) == ""
+
+
+def test_rollback_order_follows_creation_time_not_version_text(tmp_path) -> None:
+    names = [
+        "0.3.99-20261229-123300-000001",
+        "0.3.112-20261229-161900-000001",
+        "legacy-ha-adapter",
+        "rollback-0.3.112-20261229-161900-000001",
+    ]
+    for name in names:
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "manifest.json").write_text("{}", encoding="utf-8")
+
+    assert STORE_MODULE.backups_oldest_first(tmp_path) == [names[2], names[0], names[1]]
+
+
+def test_failed_swap_keeps_the_installed_version(tmp_path, monkeypatch) -> None:
+    component = tmp_path / "joulina_demo"
+    source = tmp_path / "source"
+    for root, version in ((component, "old"), (source, "new")):
+        root.mkdir()
+        (root / "version").write_text(version, encoding="utf-8")
+    rename = Path.rename
+
+    def fail_new(self, target):
+        if self.name.endswith(".new"):
+            raise OSError("disk failure")
+        return rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", fail_new)
+    with pytest.raises(OSError, match="disk failure"):
+        STORE_MODULE.replace_component(component, source)
+    assert (component / "version").read_text(encoding="utf-8") == "old"
+
+    monkeypatch.setattr(Path, "rename", rename)
+    STORE_MODULE.replace_component(component, source)
+    assert (component / "version").read_text(encoding="utf-8") == "new"
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["joulina_demo", "source"]
 
 
 def test_verify_archive_rejects_unsafe_paths() -> None:

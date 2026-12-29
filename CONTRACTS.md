@@ -50,6 +50,16 @@ For `runtime: "joulina_core"` and `runtime: "joulina_addon"`, Core owns lifecycl
 
 A Core-owned add-on may declare `joulina.panel` (`path`, `component`, `asset`, optional title/icon) and `joulina.assets`. Core registers/removes the panel live, serves the asset through its authenticated UI route, and exposes only explicitly declared downloads. Install, update, rollback, and uninstall do not restart Home Assistant or the Core add-on; the supervisor stops removed module processes during its normal reconciliation poll.
 
+### Self-description
+
+Core never names a product. Everything the Store shows about one comes from its own manifest, and the catalog repeats these fields for products that are not installed yet:
+
+- `joulina.launch_path`: route opened from the Store when the product registers its own panel instead of declaring `joulina.panel`.
+- `joulina.requires[].reason`: why a capability is useful, shown when an optional provider is offered.
+- `joulina.modules[].description`: purpose of a runtime module, shown in Settings.
+
+`reason` and `description` are presentation only and never affect contract compatibility.
+
 ## Resolution rules
 
 - A provider is selected by capability and version, not by a fixed app domain.
@@ -79,11 +89,20 @@ A Joulina app can bundle a Python process that runs inside the single Joulina Ap
 }
 ```
 
-The app release ZIP must contain the declared entrypoint and optional requirements file. Core creates an isolated virtual environment, validates requirements, supervises the process, restarts it after crashes, removes it when the owning app is removed, and publishes status through `get_store`.
+The app release ZIP must contain the declared entrypoint and optional requirements file. Core creates an isolated virtual environment, validates requirements, supervises the process, restarts it after crashes, replaces it between two requests when its files change (including on-demand modules that are in use), removes it when the owning app is removed, and publishes status through `get_store`.
 
 Requirements are intentionally limited to normal package specifiers with version operators. URLs, editable installs, command flags, shell commands, and paths outside the signed release archive are rejected.
 
 Modules receive `JOULINA_MODULE_ID`, `JOULINA_OWNER`, `JOULINA_MODULE_VERSION`, `JOULINA_CONFIG_DIR`, and `JOULINA_RUNTIME_DIR`. They should communicate with Home Assistant-facing Joulina apps through declared services/events rather than importing another app's Python code.
+
+A legacy Home Assistant adapter reaches its own module through the in-process gateway:
+
+```python
+gateway = hass.data["joulina_app_store_runtime_gateway"]
+result = await gateway(owner, module_id, operation, payload)
+```
+
+It raises `HomeAssistantError` on failure. Use it instead of the `call_runtime_module` service whenever a payload holds a secret: Home Assistant publishes every service call on its event bus and stores it in the recorder database.
 
 ## Module and app diagnostics
 
@@ -157,4 +176,4 @@ The Store reports for every capability:
 
 ## Updates and rollback
 
-Release contracts are validated before extraction. Updates retain the previous component under `/config/backups/<domain>/`. The Store can restore the newest verified backup and requests one Home Assistant restart afterward.
+Release contracts are validated before extraction. Updates retain the previous component under `/config/backups/<domain>/`. The Store restores the newest backup by creation time and activates it live. A Home Assistant restart is requested only when a legacy adapter fails to load live.

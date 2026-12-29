@@ -52,9 +52,11 @@ from .store import (
     JoulinaAppStore,
     RepositoryAccessError,
     UpdateError,
+    backups_oldest_first,
     clear_install_progress,
     local_installed_apps_sync,
     normalize_version,
+    replace_component,
 )
 
 if TYPE_CHECKING:
@@ -63,6 +65,9 @@ if TYPE_CHECKING:
 
 PANEL_PATH = "joulina-app-store"
 DATA_RESTART_REQUIRED = f"{DOMAIN}_restart_required"
+# In-process gateway for installed adapters. Unlike a service call, its payload never
+# reaches the event bus or the recorder database.
+DATA_RUNTIME_GATEWAY = f"{DOMAIN}_runtime_gateway"
 MODULE_RUNTIME_BASE = "http://78524d8a-joulina-apps.local.hass.io:8099"
 CORE_UI_CONTENT_TYPES = {
     ".js": "text/javascript; charset=utf-8",
@@ -141,12 +146,16 @@ class JoulinaRuntimePairView(HomeAssistantView):
     ) -> web.Response:
         try:
             payload = await request.json()
+            if not isinstance(payload, dict):
+                raise ValueError("pairing request must be an object")
             action = str(payload.get("action") or "")
             operation = {
                 "heartbeat": "heartbeat_pairing",
                 "plugin_sync": "plugin_sync",
             }.get(action, "consume_pairing")
+            # Unknown fields pass through, so a module can extend its protocol alone.
             runtime_payload = {
+                **payload,
                 "token": str(payload.get("token") or ""),
                 "pairing_id": str(payload.get("pairing_id") or ""),
                 "origin": str(payload.get("origin") or ""),
@@ -170,7 +179,7 @@ class JoulinaRuntimePairView(HomeAssistantView):
             return web.json_response(
                 {
                     "error": "bridge_runtime_unavailable",
-                    "message": "Bridge-runtime is tijdelijk niet bereikbaar.",
+                    "message": "De runtimemodule is tijdelijk niet bereikbaar.",
                 },
                 status=503,
                 headers={"Cache-Control": "no-store"},
@@ -181,7 +190,7 @@ class JoulinaRuntimePairView(HomeAssistantView):
             return web.json_response(
                 {
                     "error": "expired_or_invalid_pairing" if invalid else "bridge_runtime_unavailable",
-                    "message": "De koppelcode is verlopen of ongeldig." if invalid else f"Bridge-runtime is niet beschikbaar: {message}",
+                    "message": "De koppelcode is verlopen of ongeldig." if invalid else f"De runtimemodule is niet beschikbaar: {message}",
                 },
                 status=403 if invalid else 503,
                 headers={"Cache-Control": "no-store"},
@@ -284,7 +293,10 @@ async def _register_runtime_panel(
         webcomponent_name=component,
         sidebar_title=None,
         sidebar_icon=None,
-        module_url=f"/joulina_app_store/core-ui/apps/{domain}/{asset}?v={VERSION}",
+        module_url=(
+            f"/joulina_app_store/core-ui/apps/{domain}/{asset}"
+            f"?v={manifest.get('version') or VERSION}"
+        ),
         require_admin=True,
     )
 
@@ -306,6 +318,18 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         require_admin=True,
     )
     _register_services(hass)
+
+    async def runtime_gateway(
+        owner: str, module_id: str, operation: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        try:
+            return await _call_runtime_module_request(
+                hass, owner, module_id, operation, payload
+            )
+        except (ClientError, TimeoutError) as err:
+            raise HomeAssistantError("Joulina Core runtime is not reachable") from err
+
+    hass.data[DATA_RUNTIME_GATEWAY] = runtime_gateway
     manifests = await hass.async_add_executor_job(
         _installed_runtime_manifests_sync, hass
     )
@@ -481,6 +505,10 @@ def _normalize_contract(contract: dict[str, Any] | None) -> dict[str, Any]:
     for key in ("provides", "requires", "modules"):
         if normalized.get(key) == []:
             normalized.pop(key)
+    for key, text in (("requires", "reason"), ("modules", "description")):
+        for item in normalized.get(key, []):
+            if isinstance(item, dict):
+                item.pop(text, None)
     for key in ("provides", "modules"):
         for item in normalized.get(key, []):
             if isinstance(item, dict):
@@ -606,13 +634,7 @@ def _available_backups_sync(hass: HomeAssistant, domain: str | None) -> list[str
     root = Path(hass.config.path("backups", domain))
     if not root.is_dir():
         return []
-    return sorted(
-        path.name
-        for path in root.iterdir()
-        if path.is_dir()
-        and not path.name.startswith("rollback-")
-        and (path / "manifest.json").is_file()
-    )
+    return backups_oldest_first(root)
 
 
 def _rollback_sync(hass: HomeAssistant, domain: str) -> str:
@@ -641,13 +663,9 @@ def _rollback_sync(hass: HomeAssistant, domain: str) -> str:
     if component.exists():
         shutil.copytree(component, safety)
     try:
-        shutil.rmtree(component, ignore_errors=True)
-        shutil.copytree(backup, component)
-    except Exception as err:
-        shutil.rmtree(component, ignore_errors=True)
-        if safety.exists():
-            shutil.copytree(safety, component)
-        raise HomeAssistantError("Rollback failed; current component restored") from err
+        replace_component(component, backup)
+    except OSError as err:
+        raise HomeAssistantError("Rollback failed; the current version is unchanged") from err
     return str(manifest.get("version") or backups[-1])
 
 
@@ -894,7 +912,7 @@ def _register_services(hass: HomeAssistant) -> None:
                                 "source": record.get("source") or f"{owner}.{module_id}",
                                 "owner": record.get("owner") or owner,
                             })
-            except HomeAssistantError:
+            except (ClientError, HomeAssistantError, TimeoutError):
                 continue
         logs.sort(key=lambda item: float(item.get("timestamp") or 0), reverse=True)
         safe_logs = _safe_log_record(logs[:limit])
@@ -989,6 +1007,7 @@ def _register_services(hass: HomeAssistant) -> None:
                         "owner": app.get("id"),
                         "id": declared.get("id"),
                         "version": declared.get("version"),
+                        "description": declared.get("description"),
                         "state": "standby" if declared.get("autostart") is False else "pending",
                         "pid": None,
                         "error": None,
@@ -1076,7 +1095,7 @@ def _register_services(hass: HomeAssistant) -> None:
                     item.capability for item in resolution.missing_optional
                 ]
                 app["optional_dependencies"] = []
-                for requirement in contracts[app_id].requires:
+                for requirement in contracts[app["id"]].requires:
                     if not requirement.optional:
                         continue
                     provider = resolution.providers.get(requirement.capability)
@@ -1088,12 +1107,6 @@ def _register_services(hass: HomeAssistant) -> None:
                     )
                     if provider_app is None:
                         continue
-                    reasons = {
-                        "browser_bridge": (
-                            "Nodig om Google-accountkoppeling in Chrome of Edge "
-                            "te gebruiken."
-                        ),
-                    }
                     app["optional_dependencies"].append(
                         {
                             "app_id": provider.app_id,
@@ -1101,7 +1114,7 @@ def _register_services(hass: HomeAssistant) -> None:
                             "capability": requirement.capability,
                             "repository": provider_app["repository"],
                             "installed": provider_app["installed"],
-                            "reason": reasons.get(requirement.capability),
+                            "reason": requirement.reason or None,
                         }
                     )
                 app["dependency_error"] = None
@@ -1481,7 +1494,10 @@ def _register_services(hass: HomeAssistant) -> None:
             raise HomeAssistantError("Joulina capability access is not configured")
         capability = str(call.data["capability"])
         endpoint = str(call.data["service"])
-        contracts = contracts_from_catalog(await _catalog_connections(hass, entry))
+        # Installed manifests describe what runs now and need no GitHub connection.
+        contracts = contracts_from_catalog(
+            await hass.async_add_executor_job(_local_installed_apps_sync, hass)
+        )
         grants = set(entry.data.get(CONF_CAPABILITY_GRANTS, []))
         try:
             resolution = resolve_dependencies(

@@ -21,6 +21,7 @@ class CapabilityRequirement:
     version: str = "*"
     optional: bool = False
     permissions: tuple[str, ...] = ()
+    reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -134,6 +135,7 @@ def parse_app_contract(app_id: str, data: dict[str, Any]) -> AppContract:
                 version=str(raw.get("version") or "*"),
                 optional=bool(raw.get("optional", False)),
                 permissions=_strings(raw.get("permissions")),
+                reason=str(raw.get("reason") or "").strip()[:300],
             )
         )
 
@@ -257,6 +259,7 @@ def contract_as_dict(contract: AppContract) -> dict[str, Any]:
                 "version": requirement.version,
                 "optional": requirement.optional,
                 "permissions": list(requirement.permissions),
+                "reason": requirement.reason,
             }
             for requirement in contract.requires
         ],

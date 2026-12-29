@@ -39,6 +39,7 @@ GATEWAY_HOST = "0.0.0.0"
 GATEWAY_PORT = 8099
 MAX_REQUEST_BYTES = 1024 * 1024
 MODULE_TIMEOUT_SECONDS = 45
+REMOVAL_CONFIRM_POLLS = 2
 MODULE_START_LOCK = threading.Lock()
 
 
@@ -264,43 +265,70 @@ def ensure_response_reader(module: RunningModule) -> None:
     module.response_reader.start()
 
 
+def retire_module(running: dict[str, RunningModule], module: RunningModule) -> bool:
+    """Stop a module between requests; report False while it is still serving one."""
+    if not module.request_lock.acquire(blocking=False):
+        return False
+    try:
+        running.pop(module.key, None)
+        stop_module(module)
+        return True
+    finally:
+        module.request_lock.release()
+
+
+def ensure_module_running(running: dict[str, RunningModule], key: str) -> RunningModule:
+    """Return the live module process, starting it from disk when necessary."""
+    with MODULE_START_LOCK:
+        module = running.get(key)
+        if module and module.process and module.process.poll() is None:
+            return module
+        discovered = discover().get(key)
+        if discovered is None:
+            raise RuntimeError("Runtime module is not installed")
+        source, spec = discovered
+        module = start_module(source, spec, fingerprint(source, spec))
+        module.restart_at = time.monotonic() + RESTART_DELAY_SECONDS
+        running[key] = module
+        return module
+
+
 def call_module(
     running: dict[str, RunningModule], owner: str, module_id: str, operation: str, payload: Any
 ) -> dict[str, Any]:
     """Send one JSON-RPC line to an app-owned module process."""
     key = f"{owner}.{module_id}"
-    module = running.get(key)
-    process = module.process if module else None
-    if process is None or process.poll() is not None:
-        with MODULE_START_LOCK:
-            module = running.get(key)
-            process = module.process if module else None
-            if process is None or process.poll() is not None:
-                discovered = discover().get(key)
-                if discovered is None:
-                    raise RuntimeError("Runtime module is not installed")
-                source, spec = discovered
-                if module:
-                    stop_module(module)
-                module = start_module(source, spec, fingerprint(source, spec))
-                module.restart_at = time.monotonic() + RESTART_DELAY_SECONDS
-                running[key] = module
-                process = module.process
-    if process is None or process.stdin is None or process.stdout is None:
-        raise RuntimeError("Runtime module is not running")
-    request = {"operation": operation, "payload": payload}
-    with module.request_lock:
-        module.last_used_at = time.monotonic()
-        ensure_response_reader(module)
-        process.stdin.write(json.dumps(request, ensure_ascii=False) + "\n")
-        process.stdin.flush()
-        try:
-            line = module.response_queue.get(timeout=MODULE_TIMEOUT_SECONDS)
-        except queue.Empty as err:
-            raise TimeoutError("Runtime module request timed out") from err
-        if not line:
-            raise RuntimeError("Runtime module closed its protocol stream")
-        response = json.loads(line)
+    request = json.dumps({"operation": operation, "payload": payload}, ensure_ascii=False)
+    for _attempt in range(3):
+        module = running.get(key)
+        if module is None or module.process is None or module.process.poll() is not None:
+            module = ensure_module_running(running, key)
+        with module.request_lock:
+            process = module.process
+            # An update may have replaced the process while this request waited.
+            if running.get(key) is not module or process is None or process.poll() is not None:
+                continue
+            if process.stdin is None or process.stdout is None:
+                raise RuntimeError("Runtime module is not running")
+            module.last_used_at = time.monotonic()
+            ensure_response_reader(module)
+            try:
+                process.stdin.write(request + "\n")
+                process.stdin.flush()
+                line = module.response_queue.get(timeout=MODULE_TIMEOUT_SECONDS)
+            except OSError as err:
+                raise RuntimeError("Runtime module stopped unexpectedly") from err
+            except queue.Empty as err:
+                # A late reply would otherwise be returned to the next caller.
+                running.pop(key, None)
+                stop_module(module)
+                raise TimeoutError("Runtime module request timed out") from err
+            if not line:
+                raise RuntimeError("Runtime module closed its protocol stream")
+            response = json.loads(line)
+        break
+    else:
+        raise RuntimeError("Runtime module is restarting")
     if not isinstance(response, dict):
         raise RuntimeError("Runtime module returned an invalid response")
     if response.get("ok") is False:
@@ -398,7 +426,7 @@ def start_gateway(
                 self.send_json(400, {"ok": False, "error": str(err)})
             except TimeoutError as err:
                 self.send_json(504, {"ok": False, "error": str(err)})
-            except RuntimeError as err:
+            except (OSError, RuntimeError, subprocess.SubprocessError) as err:
                 status = 503 if f"{owner}.{module_id}" not in errors else 500
                 self.send_json(status, {"ok": False, "error": str(err)})
 
@@ -426,6 +454,7 @@ def write_status(running: dict[str, RunningModule], errors: dict[str, str]) -> N
                 "owner": module.spec["owner"] if module else key.partition(".")[0],
                 "id": module.spec["id"] if module else key.partition(".")[2],
                 "version": module.spec.get("version") if module else None,
+                "description": module.spec.get("description") if module else None,
                 "autostart": module.spec.get("autostart", True) if module else None,
                 "idle_stop_seconds": module.spec.get("idle_stop_seconds", 0) if module else 0,
                 "state": "running" if process and process.poll() is None else "error",
@@ -444,6 +473,7 @@ def main() -> int:
     running: dict[str, RunningModule] = {}
     errors: dict[str, str] = {}
     gateway = start_gateway(running, errors)
+    missing_polls: dict[str, int] = {}
     stopping = False
 
     def request_stop(_signum: int, _frame: Any) -> None:
@@ -455,8 +485,16 @@ def main() -> int:
 
     while not stopping:
         discovered = discover()
-        for key in set(running) - set(discovered):
-            removed = running.pop(key)
+        missing_polls = {
+            key: missing_polls.get(key, 0) + 1 for key in set(running) - set(discovered)
+        }
+        for key, polls in missing_polls.items():
+            # Removal deletes module state, so never act on one glance mid-install.
+            if polls < REMOVAL_CONFIRM_POLLS:
+                continue
+            removed = running.pop(key, None)
+            if removed is None:
+                continue
             stop_module(removed)
             shutil.rmtree(
                 RUNTIME_ROOT / removed.spec["owner"] / removed.spec["id"],
@@ -468,21 +506,22 @@ def main() -> int:
             if spec.get("autostart", True) is False:
                 existing = running.get(key)
                 idle_seconds = max(0, int(spec.get("idle_stop_seconds", 300)))
-                if (
-                    existing
-                    and idle_seconds > 0
-                    and time.monotonic() - existing.last_used_at >= idle_seconds
-                ):
-                    running.pop(key, None)
-                    stop_module(existing)
-                errors.pop(key, None)
+                try:
+                    if existing and (
+                        existing.fingerprint != fingerprint(source, spec)
+                        or 0 < idle_seconds <= time.monotonic() - existing.last_used_at
+                    ):
+                        retire_module(running, existing)
+                    errors.pop(key, None)
+                except OSError as err:
+                    log(f"{key}: {err}")
                 continue
             try:
                 digest = fingerprint(source, spec)
                 current = running.get(key)
                 if current and current.fingerprint != digest:
-                    stop_module(current)
-                    running.pop(key, None)
+                    if not retire_module(running, current):
+                        continue
                     current = None
                 if current and current.process and current.process.poll() is None:
                     errors.pop(key, None)

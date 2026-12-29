@@ -3,7 +3,7 @@
 from homeassistant.const import Platform
 
 DOMAIN = "joulina_app_store"
-VERSION = "1.7.71"
+VERSION = "1.7.72"
 NAME = "Joulina Apps"
 SERVICE_ONLY_PLATFORMS = {
     Platform.AI_TASK,
@@ -19,7 +19,6 @@ PLATFORMS = tuple(
         key=lambda platform: platform.value,
     )
 )
-DEFAULT_REPOSITORY = "cslopsma/Joulina-Tracking"
 CONF_REPOSITORY = "repository"
 CONF_REPOSITORIES = "repositories"
 CONF_TOKEN = "token"
@@ -30,6 +29,5 @@ ACCESS_REQUEST_URL = (
     "https://github.com/cslopsma/Joulina-App-Store/issues/new?"
     "template=access-request.yml"
 )
-TARGET_DOMAIN = "joulina_tracking"
 OFFICIAL_ADDONS = ()
 OFFICIAL_APPS = ()

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.72
+
+- Replace a running on-demand module as soon as its files change. Modules kept alive by regular requests, such as a browser heartbeat, previously kept running their old code after an update.
+- Wait for the request in progress before replacing a module, and never return a late reply to the next caller.
+- Swap app files in one step and confirm a removal before deleting module state, so an update cannot erase browser pairings.
+- Route capability calls from installed manifests, so installed products keep working together without a GitHub connection.
+- Restore the most recent backup on rollback; versions such as `0.3.99` were previously chosen over `0.3.112`.
+- Offer installed adapters an in-process runtime gateway, so secrets no longer pass through recorded service calls.
+- Read launch paths, module descriptions, and dependency reasons from product manifests and remove all product-specific code from Core.
+- Remove the unused embedded browser launcher and the old Tracking update entity that required a restart.
+
 ## 1.7.71
 
 - Keep capability dispatch opaque and remove the per-call consumer version reconciliation introduced in `1.7.70`.

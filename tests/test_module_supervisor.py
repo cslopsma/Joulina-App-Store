@@ -6,7 +6,10 @@ import importlib.util
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
+
+import pytest
 
 MODULE_PATH = (
     Path(__file__).parents[1]
@@ -242,3 +245,142 @@ def test_validate_requirements_rejects_direct_urls(tmp_path) -> None:
         assert "unsafe requirement" in str(err)
     else:
         raise AssertionError("unsafe module requirement was accepted")
+
+
+@pytest.fixture
+def supervised_app(tmp_path, monkeypatch):
+    """Install one on-demand module and drive the real supervisor loop step by step."""
+    app = tmp_path / "apps" / "joulina_demo"
+    stop: list = []
+    for name, value in {
+        "COMPONENTS": tmp_path / "custom_components",
+        "APP_RUNTIME_ROOT": tmp_path / "apps",
+        "RUNTIME_ROOT": tmp_path / "data",
+        "STATUS_PATH": tmp_path / "modules.json",
+        "LOG_PATH": tmp_path / "log.json",
+        "POLL_SECONDS": 0,
+    }.items():
+        monkeypatch.setattr(MODULE, name, value)
+    monkeypatch.setattr(
+        MODULE,
+        "prepare_environment",
+        lambda source, spec: (Path(sys.executable), source / spec["entrypoint"]),
+    )
+    monkeypatch.setattr(MODULE.signal, "signal", lambda _signum, handler: stop.append(handler))
+
+    class Gateway:
+        def shutdown(self) -> None: ...
+
+        def server_close(self) -> None: ...
+
+    def start_gateway(processes, _errors):
+        monkeypatch.setattr(MODULE, "test_processes", processes, raising=False)
+        return Gateway()
+
+    monkeypatch.setattr(MODULE, "start_gateway", start_gateway)
+
+    def install(version: str) -> None:
+        app.mkdir(parents=True, exist_ok=True)
+        (app / "main.py").write_text(
+            "import json, sys, time\n"
+            "for line in sys.stdin:\n"
+            "    payload = json.loads(line)['payload']\n"
+            "    time.sleep(payload.get('sleep', 0))\n"
+            f"    print(json.dumps({{'ok': True, 'version': '{version}', 'id': payload.get('id')}}), flush=True)\n"
+        )
+        module = {"id": "engine", "autostart": False, "entrypoint": "main.py"}
+        (app / "manifest.json").write_text(
+            json.dumps({"domain": "joulina_demo", "joulina": {"modules": [module]}})
+        )
+
+    def run(*steps) -> None:
+        """Run one step after each supervisor poll, then stop the supervisor."""
+        remaining = list(steps)
+
+        def after_poll(_running, _errors) -> None:
+            if remaining:
+                remaining.pop(0)()
+            else:
+                stop[0](0, None)
+
+        monkeypatch.setattr(MODULE, "write_status", after_poll)
+        MODULE.main()
+
+    def call(**payload):
+        return MODULE.call_module(
+            MODULE.test_processes, "joulina_demo", "engine", "echo", payload
+        )
+
+    return app, install, run, call
+
+
+def test_live_update_replaces_a_running_on_demand_module(supervised_app) -> None:
+    """A module kept alive by regular requests must not keep running old code."""
+    _app, install, run, call = supervised_app
+    install("1.0.0")
+    versions = []
+    run(
+        lambda: versions.append(call()["version"]),
+        lambda: install("2.0.0"),
+        lambda: versions.append(call()["version"]),
+    )
+    assert versions == ["1.0.0", "2.0.0"]
+
+
+def test_module_state_survives_a_poll_during_installation(supervised_app) -> None:
+    """Only a confirmed removal deletes state such as browser pairings."""
+    app, install, run, call = supervised_app
+    install("1.0.0")
+    state = MODULE.RUNTIME_ROOT / "joulina_demo" / "engine" / "state.json"
+    kept = []
+
+    def store_state() -> None:
+        call()
+        state.parent.mkdir(parents=True, exist_ok=True)
+        state.write_text("paired")
+        (app / "manifest.json").unlink()
+
+    def finish_install() -> None:
+        kept.append(state.exists())
+        install("1.0.0")
+
+    run(
+        store_state,
+        finish_install,
+        lambda: (app / "manifest.json").unlink(),
+        lambda: kept.append(state.exists()),
+        lambda: kept.append(state.exists()),
+    )
+    assert kept == [True, True, False]
+
+
+def test_update_waits_for_the_request_in_progress(supervised_app) -> None:
+    _app, install, run, call = supervised_app
+    install("1.0.0")
+
+    def update_while_busy() -> None:
+        call()
+        module = MODULE.test_processes["joulina_demo.engine"]
+        with module.request_lock:
+            assert MODULE.retire_module(MODULE.test_processes, module) is False
+            assert module.process.poll() is None
+
+    run(update_while_busy)
+
+
+def test_late_reply_is_never_returned_to_the_next_caller(supervised_app, monkeypatch) -> None:
+    _app, install, run, call = supervised_app
+    install("1.0.0")
+    replies = []
+
+    def time_out_then_call() -> None:
+        call()
+        monkeypatch.setattr(MODULE, "MODULE_TIMEOUT_SECONDS", 0.2)
+        with pytest.raises(TimeoutError):
+            call(id="first", sleep=0.6)
+        monkeypatch.setattr(MODULE, "MODULE_TIMEOUT_SECONDS", 10)
+        time.sleep(0.6)
+        replies.append(call(id="second")["id"])
+
+    run(time_out_then_call)
+    assert replies == ["second"]

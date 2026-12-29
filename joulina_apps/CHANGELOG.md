@@ -1,5 +1,12 @@
 # Joulina Apps changelog
 
+## 1.7.72
+
+- Module updates now take effect immediately, also for modules that are in continuous use, without restarting Home Assistant.
+- Updates no longer risk losing browser pairings, and rollback restores the most recent backup.
+- Installed apps and add-ons keep working together without a GitHub connection.
+- Core no longer contains product-specific code; products describe themselves in their own manifest.
+
 ## 1.7.71
 
 - Reload legacy Home Assistant apps as part of installation or update, then keep capability dispatch independent of product versions.

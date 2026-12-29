@@ -61,4 +61,4 @@ gh release create v1.7.64 --notes-file .release-notes.md
 
 ## Separate responsibilities
 
-The public App Store is maintained independently from private Joulina repositories. It reads official and custom private apps, supports clean first installs, and removes stale failed-install work directories automatically. Python/dependency changes still require the Home Assistant restart offered by the panel. The Store icon is bundled at `custom_components/joulina_app_store/brand/icon.png`.
+The public App Store is maintained independently from private Joulina repositories. It reads official and custom private apps, supports clean first installs, and removes stale failed-install work directories automatically. Product updates are activated live; the panel offers a Home Assistant restart only when a legacy adapter fails to load live. The Store icon is bundled at `custom_components/joulina_app_store/brand/icon.png`.

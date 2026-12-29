@@ -20,6 +20,55 @@ from .contracts import ContractError, contract_from_manifest
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
+def declared_launch_path(manifest: dict[str, Any]) -> str:
+    """Return the panel route an installed product declares in its own manifest."""
+    contract = manifest.get("joulina") if isinstance(manifest.get("joulina"), dict) else {}
+    panel = contract.get("panel") if isinstance(contract.get("panel"), dict) else {}
+    path = manifest.get("launch_path") or contract.get("launch_path") or panel.get("path")
+    return f"/{str(path).strip('/')}" if path else ""
+
+
+def backups_oldest_first(root: Path) -> list[str]:
+    """List restorable backups by creation time; version text sorts 0.3.99 last."""
+
+    def created(name: str) -> tuple[str, str]:
+        stamp = re.search(r"\d{8}-\d{6}(?:-\d+)?$", name)
+        return (stamp.group(0) if stamp else "", name)
+
+    return sorted(
+        (
+            path.name
+            for path in root.iterdir()
+            if path.is_dir()
+            and not path.name.startswith("rollback-")
+            and (path / "manifest.json").is_file()
+        ),
+        key=created,
+    )
+
+
+def replace_component(component: Path, source: Path) -> None:
+    """Swap one app directory by rename, so nothing ever reads a partial app."""
+    staged = component.with_name(f".{component.name}.new")
+    previous = component.with_name(f".{component.name}.old")
+    component.parent.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(staged, ignore_errors=True)
+    shutil.rmtree(previous, ignore_errors=True)
+    try:
+        shutil.copytree(source, staged)
+        if component.exists():
+            component.rename(previous)
+        try:
+            staged.rename(component)
+        except OSError:
+            if previous.exists():
+                previous.rename(component)
+            raise
+    finally:
+        shutil.rmtree(staged, ignore_errors=True)
+        shutil.rmtree(previous, ignore_errors=True)
+
+
 def local_installed_apps_sync(
     hass: HomeAssistant, core_modules: list[dict[str, Any]] | None = None
 ) -> list[dict[str, Any]]:
@@ -52,14 +101,6 @@ def local_installed_apps_sync(
         category = str(manifest.get("category") or contract.get("category") or (
             "addon" if runtime == "joulina_addon" else "app"
         ))
-        panel = contract.get("panel") if isinstance(contract.get("panel"), dict) else {}
-        launch_path = str(
-            manifest.get("launch_path")
-            or contract.get("launch_path")
-            or (f"/{str(panel.get('path')).strip('/')}" if panel.get("path") else (
-                "/joulina" if domain == "joulina_tracking" else ""
-            ))
-        )
         fallback_name = domain.removeprefix("joulina_").replace("_", " ").title()
         apps.append(
             {
@@ -84,7 +125,7 @@ def local_installed_apps_sync(
                 "update_available": False,
                 "release_url": None,
                 "install_url": None,
-                "launch_path": launch_path,
+                "launch_path": declared_launch_path(manifest),
                 "repository_access": "local",
                 "access_message": None,
                 "token_configured": False,
@@ -600,16 +641,17 @@ class JoulinaAppStore:
                 backup_created = True
 
             try:
-                shutil.rmtree(component_dir, ignore_errors=True)
-                shutil.copytree(work_dir, component_dir)
-            except Exception as err:
-                shutil.rmtree(component_dir, ignore_errors=True)
-                if backup_created and backup_dir:
-                    shutil.copytree(backup_dir, component_dir)
-                    raise UpdateError("Installation failed; previous component restored") from err
-                raise UpdateError("Installation failed; partial component removed") from err
+                replace_component(component_dir, work_dir)
+            except OSError as err:
+                raise UpdateError(
+                    "Installation failed; the previous version is unchanged"
+                    if backup_created
+                    else "Installation failed; nothing was installed"
+                ) from err
 
-            launch_path = f"/{domain.removeprefix(DOMAIN_PREFIX).replace('_', '-')}"
+            launch_path = declared_launch_path(manifest) or (
+                f"/{domain.removeprefix(DOMAIN_PREFIX).replace('_', '-')}"
+            )
             return InstallResult(
                 backup_path=backup_dir if backup_created else None,
                 domain=domain,

@@ -19,8 +19,15 @@ def main() -> None:
     if not (COMPONENT / "manifest.json").is_file():
         raise SystemExit("Joulina Apps manifest not found")
     embedded = ROOT / "joulina_apps" / "rootfs" / "bootstrap" / "joulina_app_store"
-    shutil.copytree(COMPONENT, embedded, dirs_exist_ok=True)
-    shutil.rmtree(embedded / "__pycache__", ignore_errors=True)
+    for stale in embedded.rglob("*"):
+        if stale.is_file():
+            stale.unlink()
+    shutil.copytree(
+        COMPONENT,
+        embedded,
+        ignore=shutil.ignore_patterns("__pycache__"),
+        dirs_exist_ok=True,
+    )
 
     OUTPUT.unlink(missing_ok=True)
     with zipfile.ZipFile(OUTPUT, "w", compression=zipfile.ZIP_DEFLATED) as archive:
