@@ -344,6 +344,22 @@ def test_release_changelog_exporter_uses_exact_version_section() -> None:
     assert "1.7.60" not in notes
 
 
+def test_pairing_view_uses_home_assistant_cors_and_replay() -> None:
+    source = (
+        Path(__file__).parents[1]
+        / "custom_components"
+        / "joulina_app_store"
+        / "__init__.py"
+    ).read_text(encoding="utf-8")
+    pair_view = source[source.index("class JoulinaRuntimePairView"):source.index("class JoulinaCoreUiView")]
+
+    assert "cors_allowed = True" in pair_view
+    assert "Access-Control-Allow-Origin" not in pair_view
+    assert "except (ClientError, TimeoutError):" in pair_view
+    assert 'if not runtime_payload["correlation_id"]' in pair_view
+    assert 'headers={"Cache-Control": "no-store"}' in pair_view
+
+
 def test_release_changelog_is_visible_in_update_flows() -> None:
     root = Path(__file__).parents[1] / "custom_components" / "joulina_app_store"
     update_py = (root / "update.py").read_text(encoding="utf-8")

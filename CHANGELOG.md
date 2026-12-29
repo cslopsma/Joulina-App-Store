@@ -4,6 +4,12 @@
 
 - Nothing yet.
 
+## 1.7.63
+
+- Fix Chromium Bridge pairing responses that were accepted by the runtime but lost in Home Assistant.
+- Let Home Assistant own CORS response headers for the unauthenticated pairing endpoint.
+- Replay pairing with the same correlation ID after a transient module-gateway disconnect.
+
 ## 1.7.62
 
 - Add a dedicated Datatoestemming page directly below Toegang.
