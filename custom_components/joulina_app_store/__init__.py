@@ -5,24 +5,26 @@ from __future__ import annotations
 import base64
 import importlib
 import json
+import logging
 import re
 import shutil
 import sys
 import time
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 from aiohttp import ClientError, ClientTimeout, web
 from awesomeversion import AwesomeVersion
-from homeassistant.components import frontend
+from homeassistant.components import frontend, websocket_api
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.components.panel_custom import async_register_panel
 from homeassistant.const import Platform
-from homeassistant.core import ServiceCall, SupportsResponse
+from homeassistant.core import ServiceCall, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.service import async_register_admin_service
 
 from .catalog import CatalogError, async_load_catalog
@@ -48,6 +50,7 @@ from .contracts import (
     resolve_dependencies,
 )
 from .runtime_entities import install_virtual_platforms, registry
+from .storage import delete_leftovers_sync, tidy_sync, usage_sync
 from .store import (
     JoulinaAppStore,
     RepositoryAccessError,
@@ -63,6 +66,7 @@ if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
 
+_LOGGER = logging.getLogger(__name__)
 PANEL_PATH = "joulina-app-store"
 DATA_RESTART_REQUIRED = f"{DOMAIN}_restart_required"
 # In-process gateway for installed adapters. Unlike a service call, its payload never
@@ -128,6 +132,46 @@ async def _call_runtime_module_request(
             message = str(result.get("error") or "Runtime module request failed")
             raise HomeAssistantError(message)
         return result
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/call_module",
+        vol.Required("owner"): str,
+        vol.Required("module"): str,
+        vol.Required("operation"): str,
+        vol.Optional("payload", default={}): dict,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _websocket_call_module(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Call a module from its own panel, without filling the recorder database.
+
+    Home Assistant stores every service call with its payload; this route does not.
+    """
+    try:
+        result = await _call_runtime_module_request(
+            hass, msg["owner"], msg["module"], msg["operation"], msg["payload"]
+        )
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "module_error", str(err))
+    except (ClientError, TimeoutError):
+        connection.send_error(
+            msg["id"], "not_reachable", "Joulina Core runtime is not reachable"
+        )
+    else:
+        connection.send_result(msg["id"], result)
+
+
+async def _tidy_storage(hass: HomeAssistant) -> None:
+    """Clean up shared storage; a failure must never affect the action before it."""
+    try:
+        await hass.async_add_executor_job(tidy_sync, Path(hass.config.path()))
+    except OSError as err:
+        _LOGGER.warning("Joulina storage could not be tidied: %s", err)
 
 
 class JoulinaRuntimePairView(HomeAssistantView):
@@ -318,6 +362,14 @@ async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
         require_admin=True,
     )
     _register_services(hass)
+    websocket_api.async_register_command(hass, _websocket_call_module)
+
+    @callback
+    def tidy(_now: Any = None) -> None:
+        hass.async_create_background_task(_tidy_storage(hass), "joulina_tidy_storage")
+
+    tidy()
+    async_track_time_interval(hass, tidy, timedelta(days=1), cancel_on_shutdown=True)
 
     async def runtime_gateway(
         owner: str, module_id: str, operation: str, payload: dict[str, Any]
@@ -579,7 +631,7 @@ def _uninstall_component_sync(hass: HomeAssistant, domain: str) -> str | None:
     backups_dir.mkdir(parents=True, exist_ok=True)
     version = str(manifest.get("version") or "unknown")
     backup_dir = backups_dir / f"uninstalled-{version}-{utcnow().strftime('%Y%m%d-%H%M%S-%f')}"
-    shutil.copytree(component, backup_dir)
+    shutil.copytree(component, backup_dir, ignore=shutil.ignore_patterns("__pycache__"))
     try:
         shutil.rmtree(component)
     except Exception as err:
@@ -839,6 +891,23 @@ def _register_services(hass: HomeAssistant) -> None:
         except ValueError as err:
             raise HomeAssistantError(str(err)) from err
         return {"success": True, **result}
+
+    async def _get_storage(call: ServiceCall) -> dict[str, Any]:
+        """Report the storage of every product, installed or not."""
+        products = await hass.async_add_executor_job(
+            usage_sync, Path(hass.config.path())
+        )
+        return {"products": products, "total": sum(item["total"] for item in products)}
+
+    async def _delete_app_data(call: ServiceCall) -> dict[str, Any]:
+        """Erase what an already removed product left behind."""
+        try:
+            await hass.async_add_executor_job(
+                delete_leftovers_sync, Path(hass.config.path()), str(call.data["domain"])
+            )
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        return {"success": True}
 
     async def _get_logs(call: ServiceCall) -> dict[str, Any]:
         limit = max(20, min(500, int(call.data.get("limit") or 200)))
@@ -1384,6 +1453,7 @@ def _register_services(hass: HomeAssistant) -> None:
             except Exception:  # noqa: BLE001 - restart only on real live activation failure
                 restart_required = True
         _set_restart_required(hass, restart_required)
+        await _tidy_storage(hass)
         return {
             "success": True,
             "domain": domain,
@@ -1480,6 +1550,7 @@ def _register_services(hass: HomeAssistant) -> None:
             _uninstall_component_sync, hass, domain
         )
         _set_restart_required(hass, restart_required)
+        await _tidy_storage(hass)
         return {
             "success": True,
             "domain": domain,
@@ -1776,6 +1847,7 @@ def _register_services(hass: HomeAssistant) -> None:
             results.append(await _install_connection(entry, connection))
         restart_required = any(result["restart_required"] for result in results)
         _set_restart_required(hass, restart_required)
+        await _tidy_storage(hass)
         primary = results[-1]
         return {
             **primary,
@@ -1793,6 +1865,22 @@ def _register_services(hass: HomeAssistant) -> None:
             _get_logs,
             schema=vol.Schema({vol.Optional("limit", default=200): int}),
             supports_response=SupportsResponse.ONLY,
+        )
+        async_register_admin_service(
+            hass,
+            DOMAIN,
+            "get_storage",
+            _get_storage,
+            schema=vol.Schema({}),
+            supports_response=SupportsResponse.ONLY,
+        )
+        async_register_admin_service(
+            hass,
+            DOMAIN,
+            "delete_app_data",
+            _delete_app_data,
+            schema=vol.Schema({vol.Required("domain"): str}),
+            supports_response=SupportsResponse.OPTIONAL,
         )
     if not hass.services.has_service(DOMAIN, "get_store"):
         async_register_admin_service(

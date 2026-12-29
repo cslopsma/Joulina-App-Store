@@ -12,6 +12,18 @@ get_store:
       required: false
       selector:
         boolean:
+get_storage:
+  name: Read Joulina storage use
+  description: Return how much every Joulina product stores, including removed ones.
+delete_app_data:
+  name: Delete data of a removed app
+  description: Erase drawings, settings, logs, and backups that a removed Joulina app left behind.
+  fields:
+    domain:
+      name: App domain
+      required: true
+      selector:
+        text:
 save_access_key:
   name: Save global GitHub access key
   description: Save or clear the access key used for official and custom private apps.

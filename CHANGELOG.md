@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.74
+
+- Coordinate storage for all products. Every update left a full copy of the previous version that was never removed; Core now keeps the three newest backups per product, and removes the rest, leftovers of interrupted installs, and oversized logs at startup, daily, and after every update.
+- Show per product how much it stores under Settings, and let the user erase what a removed product left behind.
+- Give modules `JOULINA_DATA_DIR` for data that must survive removal of the product.
+- Add the `joulina_app_store/call_module` WebSocket command, so panels reach their own module without every payload being stored in the recorder database.
+
 ## 1.7.73
 
 - Give the shared product shell a menu on phones and tablets. Below 520 px the navigation was hidden, so only the first page of the Store and every product could be opened.

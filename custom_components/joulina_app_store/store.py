@@ -637,7 +637,9 @@ class JoulinaAppStore:
             )
             if component_dir.exists():
                 backups_dir.mkdir(parents=True, exist_ok=True)
-                shutil.copytree(component_dir, backup_dir)
+                shutil.copytree(
+                    component_dir, backup_dir, ignore=shutil.ignore_patterns("__pycache__")
+                )
                 backup_created = True
 
             try:

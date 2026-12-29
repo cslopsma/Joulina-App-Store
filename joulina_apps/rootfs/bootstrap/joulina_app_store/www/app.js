@@ -21,7 +21,10 @@ class JoulinaAppStore extends HTMLElement {
 
   set hass(value) {
     this._hass = value;
-    if (!this._loaded && !this.loading) this.load();
+    if (!this._loaded && !this.loading) {
+      this.load();
+      if (this.view === "settings") this.loadStorage();
+    }
   }
 
   set panel(value) {
@@ -473,7 +476,33 @@ class JoulinaAppStore extends HTMLElement {
         <div><span class="eyebrow">Systeem</span><h1>Instellingen</h1></div>
       </section>
       ${this.renderCoreSettings()}
+      ${this.renderStorage()}
     `;
+  }
+
+  renderStorage() {
+    const size = (bytes) => bytes < 1048576 ? `${Math.max(1, Math.round(bytes / 1024))} kB` : `${(bytes / 1048576).toFixed(1).replace(".", ",")} MB`;
+    const storage = this._storage;
+    const names = Object.fromEntries([...(this.state.apps || []), ...(this.state.addons || [])].map((item) => [item.domain || item.id, item.name]));
+    const parts = {program: "programma", data: "gegevens", backups: "herstelkopieën", logs: "logs"};
+    return `
+      <section class="capability-section">
+        <div class="section-title"><div><h2>Opslag</h2><p>Joulina bewaart per product de laatste drie herstelkopieën en ruimt elke dag de rest op. Je eigen gegevens blijven altijd staan.</p></div><span>${storage?.products ? size(storage.total) : ""}</span></div>
+        <div class="capability-list">
+          ${!storage ? `<div class="empty-repositories">Opslag meten…</div>` : storage.error ? `<div class="empty-repositories">Opslag kon niet worden gemeten: ${this.escape(storage.error)}</div>` : storage.products.length ? storage.products.map((item) => `<article class="capability-row"><div><strong>${this.escape(names[item.domain] || item.domain)}</strong><span>${Object.entries(parts).filter(([key]) => item[key]).map(([key, label]) => `${label} ${size(item[key])}`).join(" · ")}</span>${item.installed ? "" : `<span>Dit product is verwijderd. Dit is wat ervan bewaard bleef.</span>`}</div>${item.installed ? `<span class="status muted">${size(item.total)}</span>` : `<button class="secondary danger" data-action="delete-app-data" data-domain="${this.escape(item.domain)}" data-name="${this.escape(names[item.domain] || item.domain)}">${size(item.total)} wissen</button>`}</article>`).join("") : `<div class="empty-repositories">Er is nog niets opgeslagen.</div>`}
+        </div>
+        <p class="storage-note">Python-pakketten van modules staan in de add-on Joulina Apps zelf en tellen hier niet mee.</p>
+      </section>
+    `;
+  }
+
+  async loadStorage() {
+    try {
+      this._storage = await this.call("get_storage");
+    } catch (error) {
+      this._storage = {error: error?.message || String(error)};
+    }
+    if (this.view === "settings") this.render();
   }
 
   renderRepositoryForm() {
@@ -571,6 +600,7 @@ class JoulinaAppStore extends HTMLElement {
         .core-summary-grid article { display:grid; gap:5px; padding:18px; background:var(--card-background-color); }
         .core-summary-grid span,.core-summary-grid small { color:var(--secondary-text-color); font-size:11px; }
         .core-summary-grid strong { font-size:16px; }
+        .storage-note { margin:12px 0 0; color:var(--secondary-text-color); font-size:12px; line-height:1.5; }
         .technical-details { margin-top:8px; }
         .technical-details summary { width:fit-content; color:#087f8c; cursor:pointer; font-size:11px; }
         .technical-details span { display:block; margin-top:5px; }
@@ -679,6 +709,7 @@ class JoulinaAppStore extends HTMLElement {
         this.view = button.dataset.view;
         this.render();
         if (this.view === "logs") this.loadLogs();
+        if (this.view === "settings") this.loadStorage();
       });
     });
     this.querySelector("[data-log-filter]")?.addEventListener("change", (event) => {
@@ -1033,12 +1064,31 @@ class JoulinaAppStore extends HTMLElement {
       });
       return;
     }
+    if (name === "delete-app-data") {
+      const {domain, name: appName} = button.dataset;
+      this.confirmAction({
+        title: `Alles van ${appName} wissen?`,
+        message: "Bewaarde gegevens, herstelkopieën en logs van dit verwijderde product worden definitief gewist.",
+        confirmLabel: "Definitief wissen",
+        danger: true,
+        onConfirm: async () => {
+          try {
+            await this.call("delete_app_data", {domain});
+            this._error = "";
+          } catch (error) {
+            this._error = error?.message || String(error);
+          }
+          await this.loadStorage();
+        },
+      });
+      return;
+    }
     if (name === "uninstall") {
       const domain = button.dataset.domain;
       const appName = button.dataset.name;
       this.confirmAction({
         title: `${appName} verwijderen?`,
-        message: "Een herstelkopie blijft bewaard. Core-runtime modules en add-ons stoppen zonder Home Assistant of Joulina Core opnieuw te starten.",
+        message: "Een herstelkopie en je eigen gegevens blijven bewaard; je kunt ze wissen bij Instellingen, Opslag. Core-runtime modules en add-ons stoppen zonder Home Assistant of Joulina Core opnieuw te starten.",
         confirmLabel: "Verwijderen",
         danger: true,
         onConfirm: async () => {

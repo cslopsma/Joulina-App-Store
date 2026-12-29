@@ -1,5 +1,10 @@
 # Joulina Apps changelog
 
+## 1.7.74
+
+- Joulina now cleans up after itself: only the three newest backups per app are kept, and leftovers and oversized logs are removed every day.
+- Settings shows how much storage each app uses, and lets you erase what a removed app left behind.
+
 ## 1.7.73
 
 - The Store and all apps and add-ons now have a menu on phones and tablets, including a way back to the Home Assistant menu.

@@ -93,7 +93,7 @@ The app release ZIP must contain the declared entrypoint and optional requiremen
 
 Requirements are intentionally limited to normal package specifiers with version operators. URLs, editable installs, command flags, shell commands, and paths outside the signed release archive are rejected.
 
-Modules receive `JOULINA_MODULE_ID`, `JOULINA_OWNER`, `JOULINA_MODULE_VERSION`, `JOULINA_CONFIG_DIR`, and `JOULINA_RUNTIME_DIR`. They should communicate with Home Assistant-facing Joulina apps through declared services/events rather than importing another app's Python code.
+Modules receive `JOULINA_MODULE_ID`, `JOULINA_OWNER`, `JOULINA_MODULE_VERSION`, `JOULINA_CONFIG_DIR`, `JOULINA_RUNTIME_DIR`, and `JOULINA_DATA_DIR`. They should communicate with Home Assistant-facing Joulina apps through declared services/events rather than importing another app's Python code.
 
 A legacy Home Assistant adapter reaches its own module through the in-process gateway:
 
@@ -103,6 +103,25 @@ result = await gateway(owner, module_id, operation, payload)
 ```
 
 It raises `HomeAssistantError` on failure. Use it instead of the `call_runtime_module` service whenever a payload holds a secret: Home Assistant publishes every service call on its event bus and stores it in the recorder database.
+
+## Storage
+
+Core coordinates what products leave on disk and in the database. A product declares nothing for this; it only uses the fixed locations.
+
+| Location | Contents | Cleaned up by |
+| --- | --- | --- |
+| `JOULINA_RUNTIME_DIR` | Working state of one module; erased with the product | Core |
+| `JOULINA_DATA_DIR` (`/config/.joulina_core/app-data/<owner>`) | What the user made and wants to keep, such as drawings; survives removal | The user, in Settings |
+| `/config/backups/<domain>` | The three newest versions of the product | Core |
+| `/config/.joulina_core/app-diagnostics` | Bounded logs | Core, above 512 kB |
+
+`get_storage` reports these per product. `delete_app_data` erases what a removed product left and refuses an installed one.
+
+Rules for products:
+
+- Remove a file as soon as nothing refers to it any more, and scale images down before storing them.
+- Keep live values out of the recorder: list fast-changing or large attributes in `_unrecorded_attributes`, and do not write a new state when only noise changed.
+- A panel calls its own module through the WebSocket command `joulina_app_store/call_module` (`owner`, `module`, `operation`, `payload`; administrators only). Home Assistant stores every service call with its payload in the database, so `call_runtime_module` is not meant for saving or polling.
 
 ## Module and app diagnostics
 
@@ -176,4 +195,4 @@ The Store reports for every capability:
 
 ## Updates and rollback
 
-Release contracts are validated before extraction. Updates retain the previous component under `/config/backups/<domain>/`. The Store restores the newest backup by creation time and activates it live. A Home Assistant restart is requested only when a legacy adapter fails to load live.
+Release contracts are validated before extraction. Updates retain the previous component under `/config/backups/<domain>/`; Core keeps the three newest. The Store restores the newest backup by creation time and activates it live. A Home Assistant restart is requested only when a legacy adapter fails to load live.

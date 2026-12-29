@@ -214,6 +214,9 @@ def start_module(source: Path, spec: dict[str, Any], digest: str) -> RunningModu
             "JOULINA_MODULE_VERSION": str(spec.get("version") or "0.0.0"),
             "JOULINA_CONFIG_DIR": str(Path("/config") / ".joulina_core"),
             "JOULINA_RUNTIME_DIR": str(RUNTIME_ROOT / spec["owner"] / spec["id"]),
+            "JOULINA_DATA_DIR": str(
+                Path("/config") / ".joulina_core" / "app-data" / spec["owner"]
+            ),
         }
     )
     process = subprocess.Popen(
