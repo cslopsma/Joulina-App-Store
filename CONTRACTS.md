@@ -5,7 +5,7 @@ Joulina Apps Core is the fixed foundation. Products above it are peers with inde
 The active product model is:
 
 - `Joulina Apps Core`: catalog, dependency resolution, access grants, module supervision, and health.
-- `Joulina-Tracking`: Tracking app and owner of the Google Find My account flow.
+- `Joulina Tracking`: Tracking app and owner of the Google Find My account flow.
 - `Joulina Chromium Helper`: browser-extension app that performs user-approved browser callbacks and receives browser-managed updates.
 
 Apps communicate through versioned Home Assistant services, events, entities, or an explicitly declared capability bridge. They do not import code from or assume the internal implementation of another app. A Tracking service may call a service exposed by another app or add-on, provided the provider is resolved by capability and the required consumer-provider permission is granted.
